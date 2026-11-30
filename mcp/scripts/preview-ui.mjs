@@ -7,12 +7,12 @@
 //
 // The canned payloads live in scripts/preview-payloads.mjs (the DOM tests render the same
 // ones); they are what the show_* tools put in structuredContent, validated against the
-// tools' outputSchema by test/unit/ui.test.ts. Every amount here is made up.
+// tools' outputSchema by test/unit/ui.test.ts. Every amount and account here is made up.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STEP, makeCandles, round, chartPayload, bookPayload, tickersPayload, tablePayload, tradesTablePayload, fundingTablePayload } from './preview-payloads.mjs';
+import { STEP, makeCandles, round, chartPayload, bookPayload, tickersPayload, tablePayload, tradesTablePayload, fundingTablePayload, ORDERS, balancePayload, ordersPayload, manyOrdersPayload, positionsPayload } from './preview-payloads.mjs';
 
 const here = path.dirname (fileURLToPath (import.meta.url));
 const uiDir = path.resolve (here, '..', 'ts', 'ui');
@@ -31,6 +31,16 @@ const views = [
     { 'id': 'table-trades', 'file': 'table.html', 'tool': 'show_table', 'args': { 'exchange': 'binance', 'data': 'trades', 'symbols': [ 'BTC/USDT' ] }, 'payload': tradesTablePayload () },
     // the next funding times are counted from when the preview page is written
     { 'id': 'table-funding', 'file': 'table.html', 'tool': 'show_table', 'args': { 'exchange': 'binance', 'data': 'funding_rates', 'symbols': fundingTablePayload ().symbols }, 'payload': fundingTablePayload (Date.now ()) },
+    // the account views (local server only); the accounts and every amount are made up
+    { 'id': 'balance', 'file': 'balance.html', 'tool': 'show_balance', 'args': { 'account': 'main' }, 'payload': balancePayload ('live') },
+    { 'id': 'balance-sandbox', 'file': 'balance.html', 'tool': 'show_balance', 'args': { 'account': 'testnet', 'nonzeroOnly': false }, 'payload': balancePayload ('sandbox') },
+    { 'id': 'orders', 'file': 'orders.html', 'tool': 'show_orders', 'args': { 'account': 'main' }, 'payload': ordersPayload ('live', 'open') },
+    { 'id': 'orders-all', 'file': 'orders.html', 'tool': 'show_orders', 'args': { 'account': 'testnet', 'status': 'all' }, 'payload': ordersPayload ('sandbox', 'all') },
+    { 'id': 'orders-long', 'file': 'orders.html', 'tool': 'show_orders', 'args': { 'account': 'main' }, 'payload': manyOrdersPayload () },
+    { 'id': 'orders-empty', 'file': 'orders.html', 'tool': 'show_orders', 'args': { 'account': 'main', 'symbol': 'LTC/USDT' }, 'payload': ordersPayload ('live', 'open', 'LTC/USDT') },
+    { 'id': 'positions', 'file': 'positions.html', 'tool': 'show_positions', 'args': { 'account': 'main' }, 'payload': positionsPayload ('live') },
+    { 'id': 'positions-mixed', 'file': 'positions.html', 'tool': 'show_positions', 'args': { 'account': 'main' }, 'payload': positionsPayload ('live', 'mixed') },
+    { 'id': 'positions-sandbox', 'file': 'positions.html', 'tool': 'show_positions', 'args': { 'account': 'testnet' }, 'payload': positionsPayload ('sandbox') },
 ].filter ((view) => fs.existsSync (path.join (uiDir, view.file))).map ((view) => ({ ...view, 'html': renderView (view.file) }));
 
 // "</script" inside the embedded JSON would end the host page's script block early
@@ -55,6 +65,7 @@ const page = `<!doctype html>
 // a real host. tools/call is answered locally from a payload factory.
 var VIEWS = ${embed (views.map (({ id, tool, args, payload, html }) => ({ id, tool, args, payload, html })))};
 var STEP = ${embed (STEP)};
+var ORDERS = ${embed (ORDERS)};
 var dark = location.hash.indexOf ('dark') !== -1;
 var narrow = location.hash.indexOf ('narrow') !== -1;
 if (dark) { document.body.className = 'dark'; }
@@ -96,6 +107,17 @@ function answer (view, name, args) {
         payload.limit = args.limit || payload.limit;
         payload.candles = makeCandles (payload.limit, STEP[payload.timeframe] || STEP['1h'], 94000, 11 + (STEP[payload.timeframe] || 1) % 97);
         return payload;
+    }
+    if (name === 'show_orders') {
+        // a Refresh with other arguments gets the matching slice of the canned orders
+        var status = args.status || 'open';
+        var orders = JSON.parse (JSON.stringify (view.payload));
+        orders.status = status;
+        orders.symbol = args.symbol;
+        orders.orders = ORDERS.filter (function (row) {
+            return (status === 'all' || row.status === status) && (args.symbol === undefined || row.symbol === args.symbol);
+        });
+        return orders;
     }
     return view.payload;
 }

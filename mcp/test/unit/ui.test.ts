@@ -5,11 +5,12 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { cleanCandles, summarizeCandles, summarizeBook, amountUnitOf, tickerRow, CHART_OUTPUT, ORDERBOOK_OUTPUT, TICKERS_OUTPUT, TABLE_OUTPUT, TABLE_DATASETS, buildTable, summarizeTable, withFundingExtras, tableExtremes, tapeTrades, viewTrades, summarizeTrades } from '../../ts/tools/ui.js';
 import { joinNotices, missingTickersNotice } from '../../ts/tools/common.js';
-import { VIEW_SOURCES, UI_MIME_TYPE, UI_EXTENSION_ID, UI_STATUSES, renderView, readUiAsset, viewUri, buildViewCatalog, defaultViewCatalog, uiToolMeta, isUiPayload, toUiContent, uiNotice, uiModeFromEnv, parseUiMode, parseUiWhenUnknown, uiSupport, decideUiStatus, attachesView, requestClientCapabilities, type UiMode, type UiSupport, type UiWhenUnknown } from '../../ts/ui.js';
+import { VIEW_SOURCES, MARKET_VIEWS, ACCOUNT_VIEWS, UI_MIME_TYPE, UI_EXTENSION_ID, UI_STATUSES, renderView, readUiAsset, viewUri, buildViewCatalog, defaultViewCatalog, uiToolMeta, isUiPayload, toUiContent, uiNotice, uiModeFromEnv, parseUiMode, parseUiWhenUnknown, uiSupport, decideUiStatus, attachesView, requestClientCapabilities, type UiMode, type UiSupport, type UiWhenUnknown } from '../../ts/ui.js';
 import { CLIENT_CAPABILITIES_META_KEY } from '@modelcontextprotocol/server';
 import { registerSecret, clearSecrets } from '../../ts/redact.js';
 // @ts-ignore - a plain .mjs module shared with the preview script
-import { chartPayload, bookPayload, tickersPayload, tablePayload, tradesTablePayload, fundingTablePayload } from '../../scripts/preview-payloads.mjs';
+import { chartPayload, bookPayload, tickersPayload, tablePayload, tradesTablePayload, fundingTablePayload, balancePayload, ordersPayload, manyOrdersPayload, positionsPayload } from '../../scripts/preview-payloads.mjs';
+import { BALANCE_OUTPUT, ORDERS_OUTPUT, POSITIONS_OUTPUT } from '../../ts/tools/ui-account.js';
 
 const uiDir = path.join (path.dirname (fileURLToPath (import.meta.url)), '..', '..', 'ts', 'ui');
 // summarizeCandles only needs iso8601 from the exchange
@@ -264,11 +265,12 @@ test ('missingTickersNotice names the symbols, and is silent when none is missin
 // ---------------------------------------------------------------------------------------
 // ui.ts — views and versioned URIs
 
-test ('VIEW_SOURCES: four views with distinct names and an existing template each', () => {
-    assert.deepEqual (Object.keys (VIEW_SOURCES).sort (), [ 'chart', 'orderbook', 'table', 'tickers' ]);
+test ('VIEW_SOURCES: seven views (four market, three account) with distinct names and an existing template each', () => {
+    assert.deepEqual (Object.keys (VIEW_SOURCES).sort (), [ 'balance', 'chart', 'orderbook', 'orders', 'positions', 'table', 'tickers' ]);
+    assert.deepEqual ([ ...MARKET_VIEWS, ...ACCOUNT_VIEWS ].sort (), Object.keys (VIEW_SOURCES).sort ());
     const views = Object.values (VIEW_SOURCES);
-    assert.equal (new Set (views.map ((view) => view.name)).size, 4);
-    assert.equal (new Set (views.map ((view) => view.slug)).size, 4);
+    assert.equal (new Set (views.map ((view) => view.name)).size, 7);
+    assert.equal (new Set (views.map ((view) => view.slug)).size, 7);
     for (const view of views) {
         assert.ok (fs.existsSync (path.join (uiDir, view.file)), view.file + ' must exist in ts/ui');
     }
@@ -291,7 +293,7 @@ test ('defaultViewCatalog: rendered once, each URI hashes its own document', () 
         assert.equal (view.uri, viewUri (view.slug, view.html), key);
         assert.equal (view.html, renderView (view.file), key);
     }
-    assert.equal (new Set (Object.values (catalog).map ((view) => view.uri)).size, 4);
+    assert.equal (new Set (Object.values (catalog).map ((view) => view.uri)).size, 7);
     // building again from the same files gives the same URIs (hosts cache by URI across restarts)
     const again = buildViewCatalog ();
     for (const key of Object.keys (catalog) as (keyof typeof VIEW_SOURCES)[]) {
@@ -594,6 +596,15 @@ test ('preview payloads satisfy the tools\' outputSchema', () => {
         [ 'table', TABLE_OUTPUT, tablePayload () ],
         [ 'table (trades)', TABLE_OUTPUT, tradesTablePayload () ],
         [ 'table (funding rates)', TABLE_OUTPUT, fundingTablePayload () ],
+        [ 'balance', BALANCE_OUTPUT, balancePayload ('live') ],
+        [ 'balance sandbox', BALANCE_OUTPUT, balancePayload ('sandbox') ],
+        [ 'orders open', ORDERS_OUTPUT, ordersPayload ('live', 'open') ],
+        [ 'orders all', ORDERS_OUTPUT, ordersPayload ('sandbox', 'all') ],
+        [ 'orders empty', ORDERS_OUTPUT, ordersPayload ('live', 'open', 'LTC/USDT') ],
+        [ 'orders long', ORDERS_OUTPUT, manyOrdersPayload () ],
+        [ 'positions', POSITIONS_OUTPUT, positionsPayload ('live') ],
+        [ 'positions mixed', POSITIONS_OUTPUT, positionsPayload ('live', 'mixed') ],
+        [ 'positions sandbox', POSITIONS_OUTPUT, positionsPayload ('sandbox') ],
     ];
     for (const [ name, schema, payload ] of cases) {
         const parsed = schema.safeParse (payload);

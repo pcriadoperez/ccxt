@@ -4,7 +4,7 @@ import type { ServerContext } from '../types.js';
 import { ok, TICKER_FIELDS } from '../format.js';
 import { ToolError } from '../errors.js';
 import { run, hasOwn, tradesSinceTolerance, clampLimit, limitParam, limitClamped, limitClampedNotice, sinceGapNotice, timeframeMs, parseSince, marketTypeMismatchNotice, fetchTickerList, normalizeBookSide, badTimeframe, joinNotices, missingTickersNotice, exchangeParam, predictionParam, paramsParam, sinceParam, symbolParam, marketTypeParam, MAX_CODE_LENGTH, MAX_SYMBOLS } from './common.js';
-import { UI_STATUSES, uiToolMeta, uiNotice, decideUiStatus, uiSupport, requestClientCapabilities, attachesView, registerUiResources, type UiPayload, type ViewName } from '../ui.js';
+import { UI_STATUSES, uiToolMeta, uiNotice, decideUiStatus, uiSupport, requestClientCapabilities, attachesView, registerUiResources, MARKET_VIEWS, type UiPayload, type ViewName } from '../ui.js';
 import { currentRequestScope } from '../request-scope.js';
 import { registerLiveTool } from './live.js';
 
@@ -28,11 +28,11 @@ export function finite (value: any): value is number {
 // Exchange data is not trusted to have its type: every number the payload carries passes
 // through here, so a venue that returns a string or NaN can never fail the outputSchema
 // (which would turn a usable result into a protocol error) — it becomes null, as JSON would.
-function numberOrNull (value: any): number | null {
+export function numberOrNull (value: any): number | null {
     return finite (value) ? value : null;
 }
 
-function stringOrUndefined (value: any): string | undefined {
+export function stringOrUndefined (value: any): string | undefined {
     return (typeof value === 'string' && value.length > 0) ? value : undefined;
 }
 
@@ -215,7 +215,7 @@ export function tickerRow (ticker: any, fallbackSymbol: string): Record<string, 
 
 const scalar = z.union ([ z.number (), z.string (), z.null () ]);
 const numberRow = z.array (z.number ().nullable ());
-const viewBase = {
+export const viewBase = {
     'ui': z.enum (UI_STATUSES),
     'exchange': z.string (),
     'exchangeName': z.string (),
@@ -658,7 +658,7 @@ export const TABLE_OUTPUT = z.object ({
 
 // ---- registration -----------------------------------------------------------------------------
 
-interface Render {
+export interface Render {
     view: ViewName;
     fallbackTool: string | undefined; // the get_* tool that returns the full dataset, when one does
     summary: any; // the model's data: envelope.data and structuredContent.summary
@@ -698,10 +698,11 @@ export function viewToolMeta (ctx: ServerContext, view: ViewName): Record<string
     return (ctx.ui.policy.mode === 'off') ? undefined : { ...uiToolMeta (ctx.ui.views[view]), 'openai/widgetAccessible': true };
 }
 
-const READ_ONLY = { 'readOnlyHint': true, 'destructiveHint': false, 'openWorldHint': true };
+export const READ_ONLY = { 'readOnlyHint': true, 'destructiveHint': false, 'openWorldHint': true };
 
 export function registerUiTools (server: McpServer, ctx: ServerContext): void {
-    registerUiResources (server, ctx.ui.views, { 'publicCache': ctx.hosted, 'resourceMeta': ctx.ui.resourceMeta });
+    // the account views register their own resources, with their tools (./ui-account.ts)
+    registerUiResources (server, ctx.ui.views, { 'publicCache': ctx.hosted, 'resourceMeta': ctx.ui.resourceMeta, 'views': MARKET_VIEWS });
     const respond = uiResponder (server, ctx);
 
     server.registerTool ('show_chart', {

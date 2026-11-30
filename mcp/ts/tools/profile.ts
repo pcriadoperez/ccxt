@@ -140,6 +140,7 @@ export class NamedToolProfile implements ToolProfile {
 // prefix still matches exactly one bullet, so rewording one cannot silently disable this.)
 export const INSTRUCTION_BULLETS: readonly (readonly [ string, string ])[] = [
     [ '- To SHOW data to the user', 'show_chart' ],
+    [ '- To SHOW an account\'s own data', 'show_balance' ],
     [ '- To find the best price or execution route', 'fetch_route' ],
     [ '- The long tail of read methods', 'call_read_method' ],
     [ '- For LIVE data over WebSocket', 'watch_subscribe' ],

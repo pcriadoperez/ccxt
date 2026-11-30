@@ -6,8 +6,8 @@ import { Client, InMemoryTransport as ClientInMemoryTransport } from '@modelcont
 import { InMemoryTransport as ServerInMemoryTransport } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { createSharedState, buildServer, type SharedState, type BuildServerOptions } from '../../ts/factory.js';
-import { defaultViewCatalog, type ViewCatalog } from '../../ts/ui.js';
-import { FakeExchange, fakeCcxtModule, fakePoolsDeps, makeConfig } from './fake-ccxt.js';
+import { defaultViewCatalog, type ViewCatalog, type ViewName } from '../../ts/ui.js';
+import { AccountExchange, FakeExchange, fakeCcxtModule, fakePoolsDeps, makeConfig } from './fake-ccxt.js';
 
 // The harness of the MCP Apps tests (test/integration/ui.*.test.ts): a real client <-> server
 // pair on the fake ccxt, with or without the MCP Apps capability, in either protocol era.
@@ -21,8 +21,15 @@ export const UI_TOOLS: Record<string, 'chart' | 'orderbook' | 'tickers' | 'table
     'show_tickers': 'tickers',
     'show_table': 'table',
 };
+// the account views (ts/tools/ui-account.ts): a configured account's own data, local server only
+export const ACCOUNT_UI_TOOLS: Record<string, 'balance' | 'orders' | 'positions'> = {
+    'show_balance': 'balance',
+    'show_orders': 'orders',
+    'show_positions': 'positions',
+};
+export const ALL_UI_TOOLS: Record<string, ViewName> = { ...UI_TOOLS, ...ACCOUNT_UI_TOOLS };
 // the current (content-hashed) URI each tool must advertise
-export const uiUri = (tool: string): string => defaultViewCatalog ()[UI_TOOLS[tool]].uri;
+export const uiUri = (tool: string): string => defaultViewCatalog ()[ALL_UI_TOOLS[tool]].uri;
 export const UI_META_KEYS = [ 'ui', 'ui/resourceUri', 'openai/outputTemplate' ];
 export const T0 = 1700000000000;
 export const HOUR = 3600000;
@@ -34,12 +41,13 @@ export interface ConnectOptions {
     server?: BuildServerOptions; // e.g. { ui: { mode: 'off' } } or { hosted: true }
     views?: ViewCatalog;
     settings?: Record<string, any>;
+    accounts?: Record<string, any>; // configured accounts (none by default)
 }
 
 export function uiSharedState (options: ConnectOptions = {}): SharedState {
     const exchangeClass = options.exchangeClass;
     return createSharedState ({
-        'config': makeConfig ({}, options.settings ?? {}),
+        'config': makeConfig (options.accounts ?? {}, options.settings ?? {}),
         'ccxtModule': fakeCcxtModule,
         'poolsDeps': (exchangeClass === undefined) ? fakePoolsDeps : { ...fakePoolsDeps, 'exchangeClass': () => exchangeClass },
         'version': 'test',
@@ -133,8 +141,51 @@ export const DATASET_KEYS: Record<string, string[]> = {
     'show_orderbook': [ 'bids', 'asks' ],
     'show_tickers': [ 'tickers' ],
     'show_table': [ 'columns', 'rows' ],
+    'show_balance': [ 'balances' ],
+    'show_orders': [ 'orders' ],
+    'show_positions': [ 'positions', 'pnlTotals' ],
 };
 
 export function hasDataset (tool: string, structured: any): boolean {
     return DATASET_KEYS[tool].every ((key) => structured !== undefined && structured[key] !== undefined);
 }
+
+// ---- the account views
+
+// three accounts on the fake exchange: live, sandbox and demo (credentials are made up)
+export const ACCOUNTS = {
+    'main': { 'apiKey': 'FAKEKEY123456', 'secret': 'FAKESECRET123456' },
+    'paper': { 'apiKey': 'FAKEKEY654321', 'secret': 'FAKESECRET654321', 'sandbox': true },
+    'demo': { 'apiKey': 'FAKEKEY112233', 'secret': 'FAKESECRET112233', 'demo': true },
+};
+
+export interface AccountConnectOptions extends ConnectOptions {
+    ui?: boolean; // false: a host that did not advertise MCP Apps
+}
+
+// a client <-> server pair whose accounts use AccountExchange (or the given subclass); the
+// recorded exchange calls start empty
+export async function connectAccount (options: AccountConnectOptions = {}): Promise<Client> {
+    AccountExchange.calls = [];
+    return connect ({
+        ...options,
+        'accounts': options.accounts ?? ACCOUNTS,
+        'exchangeClass': options.exchangeClass ?? AccountExchange,
+        'capabilities': (options.ui === false) ? undefined : UI_CAPABILITIES,
+    });
+}
+
+export const callsTo = (method: string): [ string, any[] ][] => AccountExchange.calls.filter ((call) => call[0] === method);
+
+// no raw exchange payload anywhere in a result — not in the text, not in the view
+export function assertNoInfo (result: any, label: string): void {
+    const serialized = JSON.stringify (result);
+    assert.ok (!serialized.includes ('"info"'), label + ' must not carry an info key');
+    assert.ok (!serialized.includes ('-payload'), label + ' must not carry a raw exchange payload');
+}
+
+export const ACCOUNT_CALLS: [ string, any, string ][] = [
+    [ 'show_balance', { 'account': 'main' }, 'get_balance' ],
+    [ 'show_orders', { 'account': 'main' }, 'get_orders' ],
+    [ 'show_positions', { 'account': 'main' }, 'get_positions' ],
+];

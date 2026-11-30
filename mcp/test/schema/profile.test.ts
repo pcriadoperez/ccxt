@@ -20,7 +20,7 @@ const MARKET_TOOLS = [
     'watch_subscribe', 'watch_read', 'watch_unsubscribe', 'watch_list', 'fetch_route',
     'show_chart', 'show_orderbook', 'show_tickers', 'show_table', 'live_update',
 ];
-const READ_TOOLS = [ 'list_accounts', 'get_balance', 'get_orders', 'get_my_trades', 'get_positions' ];
+const READ_TOOLS = [ 'list_accounts', 'get_balance', 'get_orders', 'get_my_trades', 'get_positions', 'show_balance', 'show_orders', 'show_positions' ];
 const FULL_ACCOUNT = { 'acc': { 'apiKey': 'FAKEKEY123456', 'secret': 'FAKESECRET123456', 'sandbox': true, 'trading': true, 'funds': true, 'implicitWrites': true } };
 
 // The cap observed in ChatGPT desktop (Codex Desktop 26.1120) on the definitions of one

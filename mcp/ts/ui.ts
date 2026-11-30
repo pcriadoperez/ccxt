@@ -16,7 +16,11 @@ import { redact } from './redact.js';
 export const UI_EXTENSION_ID = 'io.modelcontextprotocol/ui';
 export const UI_MIME_TYPE = 'text/html;profile=mcp-app';
 
-export type ViewName = 'chart' | 'orderbook' | 'tickers' | 'table';
+// the market views (public data, ./tools/ui.ts) and the account views (a configured
+// account's own data, ./tools/ui-account.ts — local server only)
+export const MARKET_VIEWS = [ 'chart', 'orderbook', 'tickers', 'table' ] as const;
+export const ACCOUNT_VIEWS = [ 'balance', 'orders', 'positions' ] as const;
+export type ViewName = typeof MARKET_VIEWS[number] | typeof ACCOUNT_VIEWS[number];
 
 export interface ViewSource {
     name: string; // resource name in resources/list
@@ -54,6 +58,27 @@ export const VIEW_SOURCES: Readonly<Record<ViewName, ViewSource>> = Object.freez
         'file': 'table.html',
         'title': 'CCXT data table',
         'description': 'Sortable table of trades, funding rates or open interest rendered by show_table',
+    },
+    'balance': {
+        'name': 'ccxt-balance',
+        'slug': 'balance',
+        'file': 'balance.html',
+        'title': 'CCXT account balance',
+        'description': 'An account\'s holdings and their estimated value rendered by show_balance',
+    },
+    'orders': {
+        'name': 'ccxt-orders',
+        'slug': 'orders',
+        'file': 'orders.html',
+        'title': 'CCXT orders',
+        'description': 'Sortable list of an account\'s orders rendered by show_orders',
+    },
+    'positions': {
+        'name': 'ccxt-positions',
+        'slug': 'positions',
+        'file': 'positions.html',
+        'title': 'CCXT positions',
+        'description': 'An account\'s open derivatives positions with their PnL rendered by show_positions',
     },
 });
 
@@ -148,8 +173,12 @@ export function viewContentsMeta (base: Record<string, any>, extra: Record<strin
     return merged;
 }
 
-export function registerUiResources (server: McpServer, catalog: ViewCatalog, options: { publicCache?: boolean, resourceMeta?: () => Record<string, any> | undefined } = {}): void {
-    for (const view of Object.values (catalog)) {
+// `views` names the views to register (default: all of them). A view is registered only where
+// the tool that renders it is: the account views exist on a server whose profile lists their
+// tools, never on the hosted one
+export function registerUiResources (server: McpServer, catalog: ViewCatalog, options: { publicCache?: boolean, resourceMeta?: () => Record<string, any> | undefined, views?: readonly ViewName[] } = {}): void {
+    const names = options.views ?? (Object.keys (catalog) as ViewName[]);
+    for (const view of names.map ((name) => catalog[name])) {
         // the views are self-contained (no network, no external assets), so no csp block is
         // declared and the host applies its most restrictive default
         const meta = { 'ui': { 'prefersBorder': true } };

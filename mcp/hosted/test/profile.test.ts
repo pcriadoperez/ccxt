@@ -37,10 +37,34 @@ async function hostedTools (profile = new HostedToolProfile ()) {
     return tools;
 }
 
+async function hostedResources (): Promise<string[]> {
+    const config = loadConfig ({ 'EXCHANGES': 'alpha,beta' }, 'test');
+    const runtime = createRuntime (config, createVenue ().module, recordingTelemetry ());
+    const { server } = buildServer (runtime.shared, { 'profile': new HostedToolProfile (), 'hosted': true, 'instructions': HOSTED_INSTRUCTIONS });
+    const [ clientTransport, serverTransport ] = InMemoryTransport.createLinkedPair ();
+    await server.connect (serverTransport);
+    const client = new Client ({ 'name': 'profile-test', 'version': '0' }, { 'versionNegotiation': { 'mode': 'legacy' } });
+    await client.connect (clientTransport);
+    const { resources } = await client.listResources ();
+    await client.close ();
+    return resources.map ((resource) => resource.uri);
+}
+
 test ('profile: the hosted tool list is pinned', async () => {
     assert.deepEqual (Object.keys (HOSTED_TOOLS).sort (), PINNED);
     const tools = await hostedTools ();
     assert.deepEqual (tools.map ((tool) => tool.name).sort (), PINNED);
+});
+
+test ('profile: the local server\'s account views are not offered here — neither their tools nor their ui:// resources', async () => {
+    const tools = (await hostedTools ()).map ((tool) => tool.name);
+    for (const tool of [ 'show_balance', 'show_orders', 'show_positions' ]) {
+        assert.equal (TOOL_ACCESS[tool], 'account', tool);
+        assert.ok (!tools.includes (tool), tool);
+        assert.equal (new HostedToolProfile ().allows (tool, 'account'), false, tool);
+    }
+    const uris = await hostedResources ();
+    assert.deepEqual (uris.map ((uri) => /^ui:\/\/ccxt\/([a-z]+)\./.exec (uri)?.[1]).sort (), [ 'chart', 'orderbook', 'table', 'tickers' ]);
 });
 
 test ('profile: the pinned list matches the tool table in DESIGN.md', () => {

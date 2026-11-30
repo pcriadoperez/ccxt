@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DOM_SKIP, firstColumn, headerButton, openViewWith, press, rowsOf, visibleText } from '../helpers/dom.js';
 import type { Host } from '../helpers/dom.js';
 // @ts-ignore — plain .mjs shared with the preview script, no type declarations
-import { bookPayload, chartPayload, tablePayload, tickersPayload, tradesTablePayload, fundingTablePayload } from '../../scripts/preview-payloads.mjs';
+import { bookPayload, chartPayload, tablePayload, tickersPayload, tradesTablePayload, fundingTablePayload, balancePayload, ordersPayload, positionsPayload } from '../../scripts/preview-payloads.mjs';
 
 // Every view EXECUTED with the preview's canned payloads (and with hostile ones), through the
 // same fake host as the bridge tests. No layout here: what is asserted is the text and the
@@ -53,6 +53,14 @@ async function sortEveryColumn (host: Host, label: string): Promise<void> {
 
 const TABLE_VIEWS: [ string, string, Record<string, any>, Record<string, any>, number ][] = [
     [ 'tickers', 'tickers', { 'exchange': 'binance', 'symbols': tickersPayload ().symbols }, tickersPayload (), 7 ],
+    // the account views (test/unit/dom.account.test.ts has their own checks)
+    [ 'balance', 'balance live', { 'account': 'main' }, balancePayload ('live'), balancePayload ('live').balances.length ],
+    [ 'balance', 'balance sandbox', { 'account': 'testnet', 'nonzeroOnly': false }, balancePayload ('sandbox'), balancePayload ('sandbox').balances.length ],
+    [ 'orders', 'orders open', { 'account': 'main' }, ordersPayload ('live', 'open'), ordersPayload ('live', 'open').orders.length ],
+    [ 'orders', 'orders all', { 'account': 'testnet', 'status': 'all' }, ordersPayload ('sandbox', 'all'), ordersPayload ('sandbox', 'all').orders.length ],
+    [ 'positions', 'positions', { 'account': 'main' }, positionsPayload ('live'), positionsPayload ('live').positions.length ],
+    [ 'positions', 'positions mixed', { 'account': 'main' }, positionsPayload ('live', 'mixed'), positionsPayload ('live', 'mixed').positions.length ],
+    [ 'positions', 'positions sandbox', { 'account': 'testnet' }, positionsPayload ('sandbox'), positionsPayload ('sandbox').positions.length ],
 ];
 
 for (const [ view, label, args, payload, expectedRows ] of TABLE_VIEWS) {
@@ -75,7 +83,8 @@ for (const [ view, label, args, payload, expectedRows ] of TABLE_VIEWS) {
                 row.focus ();
                 assert.ok (row.classList.contains ('active'));
                 assert.notEqual (readout.textContent, hint, label + ': the readout did not change for row ' + row.getAttribute ('data-key'));
-                assert.ok (readout.textContent.startsWith (row.cells[0].textContent.trim ()), label + ': the readout names its row');
+                // the orders view opens with the time; its readout with the symbol, the row header
+                assert.ok (readout.textContent.startsWith (row.querySelector ('th').textContent.trim ()), label + ': the readout names its row');
                 assertClean (host, label + ' readout of ' + row.getAttribute ('data-key'));
             }
             press (host.window, document.activeElement, 'Home');
@@ -476,6 +485,9 @@ const ALL_VIEWS: [ string, Record<string, any>, string? ][] = [
     [ 'table', tablePayload () ],
     [ 'table', tradesTablePayload (), 'table (trades)' ],
     [ 'table', fundingTablePayload (), 'table (funding rates)' ],
+    [ 'balance', balancePayload ('live') ],
+    [ 'orders', ordersPayload ('live', 'all') ],
+    [ 'positions', positionsPayload ('live', 'mixed') ],
 ];
 
 for (const [ view, payload, label = view ] of ALL_VIEWS) {
@@ -522,7 +534,7 @@ for (const [ view, payload, label = view ] of ALL_VIEWS) {
     });
 
     test ('view ' + label + ': a payload of the wrong shape is refused with a message, not an exception', { 'skip': DOM_SKIP }, async () => {
-        for (const bad of [ {}, { 'view': view }, { 'view': 'nope' }, { 'view': view, 'tickers': 'x', 'candles': 'x', 'bids': 1, 'asks': 2 } ]) {
+        for (const bad of [ {}, { 'view': view }, { 'view': 'nope' }, { 'view': view, 'tickers': 'x', 'candles': 'x', 'bids': 1, 'asks': 2, 'balances': 1, 'orders': {}, 'positions': null } ]) {
             const host = await openViewWith (view, {}, bad);
             try {
                 assert.equal (host.document.getElementById ('status').textContent, 'Could not load: the host sent data this view cannot display.');
@@ -534,7 +546,7 @@ for (const [ view, payload, label = view ] of ALL_VIEWS) {
         }
         // List entries that are not objects (for the chart's candles and the book's levels:
         // not arrays) are skipped, not dereferenced.
-        const junk: Record<string, any> = { 'view': view, 'tickers': [ null, 1, 'x' ], 'candles': [ null, 1, 'x', {} ], 'bids': [ null, 1, 'x', [] ], 'asks': [ null, 1, 'x', [] ] };
+        const junk: Record<string, any> = { 'view': view, 'tickers': [ null, 1, 'x' ], 'candles': [ null, 1, 'x', {} ], 'bids': [ null, 1, 'x', [] ], 'asks': [ null, 1, 'x', [] ], 'balances': [ null, 1, 'x' ], 'orders': [ null, 1, 'x' ], 'positions': [ null, 1, 'x' ] };
         const host = await openViewWith (view, {}, junk);
         try {
             assertClean (host, view + ' with junk entries');
