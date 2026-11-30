@@ -157,3 +157,94 @@ export function tablePayload () {
         rows,
     };
 }
+
+// recent trades as show_table sends them (data "trades"): newest first, prices and amounts as
+// a busy BTC/USDT tape has them, several trades in one second, with the tape's figures
+export function tradesTablePayload (count = 60) {
+    const end = Date.UTC (2026, 10, 23, 12, 0, 0);
+    let state = 41;
+    const random = () => {
+        state = (state * 1664525 + 1013904223) % 4294967296;
+        return state / 4294967296;
+    };
+    const rows = [];
+    let time = end;
+    let price = 94250.12;
+    for (let i = 0; i < count; i++) {
+        const side = (random () < 0.56) ? 'buy' : 'sell';
+        const amount = Number ((0.0005 + random () * random () * 0.8).toFixed (5));
+        rows.push ([ time, side, price, amount, Number ((price * amount).toPrecision (10)) ]);
+        time -= Math.floor (random () * 900);
+        price = Number ((price + (random () - 0.5) * 3).toFixed (2));
+    }
+    return {
+        'view': 'table',
+        'ui': 'displayed',
+        'exchange': 'binance',
+        'exchangeName': 'Binance',
+        'data': 'trades',
+        'title': 'Recent trades',
+        'symbols': [ 'BTC/USDT' ],
+        'limit': count,
+        'base': 'BTC',
+        'quote': 'USDT',
+        'amountUnit': 'BTC',
+        'contractSize': 1,
+        'inverse': false,
+        'summary': plain ({
+            'count': rows.length,
+            'from': new Date (rows[rows.length - 1][0]).toISOString (),
+            'to': new Date (rows[0][0]).toISOString (),
+            'last': rows[0][2],
+            'lastSide': rows[0][1],
+            'rows': rows.slice (0, 10).map (([ timestamp, side, price, amount ]) => ({ 'datetime': new Date (timestamp).toISOString (), side, price, amount })),
+        }),
+        'columns': [ { 'key': 'timestamp', 'label': 'Time', 'kind': 'time' }, { 'key': 'side', 'label': 'Side', 'kind': 'side' }, { 'key': 'price', 'label': 'Price', 'kind': 'price' }, { 'key': 'amount', 'label': 'Amount', 'kind': 'number' }, { 'key': 'cost', 'label': 'Cost', 'kind': 'value' } ],
+        rows,
+    };
+}
+
+// current funding rates as show_table sends them (data "funding_rates"): an annualised rate
+// where the venue reported the interval, the next funding a few hours after `now`
+export function fundingTablePayload (now = NOW) {
+    const next = now + 3 * 3600000 + 12 * 60000;
+    const rows = [
+        [ 'BTC/USDT:USDT', 0.0001, 0.1095, '8h', next, 0.000082, 94261.3, 94250.12 ],
+        [ 'ETH/USDT:USDT', 0.000059, 0.064605, '8h', next, 0.00007, 3313.02, 3312.45 ],
+        [ 'SOL/USDT:USDT', -0.000213, -0.233235, '8h', next, -0.00018, 187.31, 187.33 ],
+        [ 'XRP/USDT:USDT', 0.000312, 0.34164, '8h', next, null, 0.6125, 0.6123 ],
+        [ 'DOGE/USDT:USDT', 0, 0, '4h', now + 72 * 60000, 0.00001, 0.08413, 0.08412 ],
+        [ 'PEPE/USDT:USDT', -0.000751, -6.57876, '1h', now + 12 * 60000, null, 0.00001233, 0.00001234 ],
+        [ 'NEW/USDT:USDT', 0.0005, null, null, null, null, 1.02, null ],
+    ];
+    const rated = rows.map ((row) => row[1]).sort ((a, b) => a - b);
+    return {
+        'view': 'table',
+        'ui': 'displayed',
+        'exchange': 'binance',
+        'exchangeName': 'Binance',
+        'data': 'funding_rates',
+        'title': 'Funding rates',
+        'symbols': rows.map ((row) => row[0]),
+        'summary': {
+            'count': rows.length,
+            'highest': 0.0005,
+            'highestSymbol': 'NEW/USDT:USDT',
+            'lowest': -0.000751,
+            'lowestSymbol': 'PEPE/USDT:USDT',
+            'median': rated[3],
+            'rows': rows.map (([ symbol, fundingRate ]) => ({ symbol, fundingRate })),
+        },
+        'columns': [
+            { 'key': 'symbol', 'label': 'Symbol', 'kind': 'text' },
+            { 'key': 'fundingRate', 'label': 'Funding rate', 'kind': 'rate' },
+            { 'key': 'annualizedRate', 'label': 'Annualised', 'kind': 'rate' },
+            { 'key': 'interval', 'label': 'Interval', 'kind': 'text' },
+            { 'key': 'nextFundingTime', 'label': 'Next funding', 'kind': 'countdown' },
+            { 'key': 'nextFundingRate', 'label': 'Next rate', 'kind': 'rate' },
+            { 'key': 'markPrice', 'label': 'Mark price', 'kind': 'price' },
+            { 'key': 'indexPrice', 'label': 'Index price', 'kind': 'price' },
+        ],
+        rows,
+    };
+}

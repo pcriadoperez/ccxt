@@ -10,6 +10,8 @@
 // redrawing would wipe it.
 //
 // ccxtLive.attach ({ view, slot, request () -> args | null, apply (content), busy () })
+//   view is the live_update view name, or a function returning it (show_table polls the view
+//   of the dataset it shows)
 //   -> { start, restart, run (fn): fn once no poll is in flight, stop, state, inFlight }
 (function () {
     'use strict';
@@ -170,7 +172,8 @@
                 schedule (cadence);
                 return;
             }
-            args.view = options.view;
+            var view = (typeof options.view === 'function') ? options.view () : options.view;
+            args.view = view;
             inFlight = true;
             var mine = generation;
             var done = function (handle, value) {
@@ -190,7 +193,7 @@
                 }
             };
             app.callTool ('live_update', args, config.timeoutMs).then (function (content) {
-                done (received, content);
+                done (function (value) { received (value, view); }, content);
             }, function (error) {
                 done (failed, error || {});
             });
@@ -217,8 +220,8 @@
             }
         }
 
-        function received (content) {
-            if (!content || content.ok === false || content.view !== options.view) {
+        function received (content, view) {
+            if (!content || content.ok === false || content.view !== view) {
                 failed ({ message: 'the server sent an update this view cannot use' });
                 return;
             }

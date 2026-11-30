@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STEP, makeCandles, round, chartPayload, bookPayload, tickersPayload, tablePayload } from './preview-payloads.mjs';
+import { STEP, makeCandles, round, chartPayload, bookPayload, tickersPayload, tablePayload, tradesTablePayload, fundingTablePayload } from './preview-payloads.mjs';
 
 const here = path.dirname (fileURLToPath (import.meta.url));
 const uiDir = path.resolve (here, '..', 'ts', 'ui');
@@ -28,6 +28,9 @@ const views = [
     { 'id': 'orderbook', 'file': 'orderbook.html', 'tool': 'show_orderbook', 'args': { 'exchange': 'binance', 'symbol': 'BTC/USDT', 'limit': 50 }, 'payload': bookPayload () },
     { 'id': 'tickers', 'file': 'tickers.html', 'tool': 'show_tickers', 'args': { 'exchange': 'binance', 'symbols': tickersPayload ().symbols }, 'payload': tickersPayload () },
     { 'id': 'table', 'file': 'table.html', 'tool': 'show_table', 'args': { 'exchange': 'binance', 'data': 'funding_rate_history', 'symbols': [ 'BTC/USDT:USDT' ] }, 'payload': tablePayload () },
+    { 'id': 'table-trades', 'file': 'table.html', 'tool': 'show_table', 'args': { 'exchange': 'binance', 'data': 'trades', 'symbols': [ 'BTC/USDT' ] }, 'payload': tradesTablePayload () },
+    // the next funding times are counted from when the preview page is written
+    { 'id': 'table-funding', 'file': 'table.html', 'tool': 'show_table', 'args': { 'exchange': 'binance', 'data': 'funding_rates', 'symbols': fundingTablePayload ().symbols }, 'payload': fundingTablePayload (Date.now ()) },
 ].filter ((view) => fs.existsSync (path.join (uiDir, view.file))).map ((view) => ({ ...view, 'html': renderView (view.file) }));
 
 // "</script" inside the embedded JSON would end the host page's script block early
@@ -58,7 +61,35 @@ if (dark) { document.body.className = 'dark'; }
 window.previewLog = [];
 ${makeCandles.toString ()}
 ${round.toString ()}
+// live_update, answered as the hub would: a few new trades on top of the tape, the same
+// funding rates again
+var tick = 0;
+function liveAnswer (view, args) {
+    var base = { ok: true, view: args.view, exchange: 'binance', source: 'stream', asOf: Date.now (), nextPollMs: 2000 };
+    if (args.view === 'trades') {
+        tick++;
+        var newest = view.payload.rows[0];
+        var since = (typeof args.since === 'number') ? args.since : newest[0];
+        var trades = [];
+        for (var i = 3; i >= 1; i--) {
+            var side = ((tick + i) % 3) ? 'buy' : 'sell';
+            var price = round (newest[2] + (tick * 3 + i - 4) * 0.37);
+            trades.push ({ id: 'p' + tick + '-' + i, timestamp: since + i * 137, side: side, price: price, amount: round (0.0123 * i), cost: round (price * 0.0123 * i) });
+        }
+        base.trades = { symbol: args.symbol, replace: false, trades: trades };
+    } else if (args.view === 'funding') {
+        base.source = 'rest';
+        base.nextPollMs = 30000;
+        base.funding = { columns: view.payload.columns, rows: view.payload.rows };
+    } else {
+        return null;
+    }
+    return base;
+}
 function answer (view, name, args) {
+    if (name === 'live_update') {
+        return liveAnswer (view, args);
+    }
     if (name === 'show_chart') {
         var payload = JSON.parse (JSON.stringify (view.payload));
         payload.timeframe = args.timeframe || payload.timeframe;

@@ -12,6 +12,7 @@ thead th { padding: 5px 10px; }
 thead button { border: 0; border-radius: 4px; padding: 2px 4px; margin: -2px -4px; color: inherit; font-weight: inherit; white-space: nowrap; }
 thead th[aria-sort="ascending"] button, thead th[aria-sort="descending"] button { color: var(--text); font-weight: 600; }
 thead .dir { display: inline-block; width: 1em; text-align: center; }
+thead .unit { color: var(--text-3); font-weight: 400; }
 /* translucent, so the mark behind the rows stays visible under the pointer */
 tbody tr:hover, tbody tr.active { background: color-mix(in srgb, var(--text) 6%, transparent); }
 tbody tr:focus-visible { outline-offset: -2px; }
@@ -21,9 +22,21 @@ th.l, td.l { text-align: left; }
 .name { display: block; max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .time { color: var(--text-2); }
 .missing { color: var(--text-3); font-weight: 400; }
-.side { font-weight: 600; }
-.side.up { color: var(--up); }
-.side.down { color: var(--down); }
+/* direction is never colour-alone: a side carries an arrow and a word, a rate its sign */
+.side { font-weight: 600; white-space: nowrap; }
+.side.up, .px.up { color: var(--up); }
+.side.down, .px.down { color: var(--down); }
+/* the trades tape at a glance: the last trade, the buy/sell split of the volume, VWAP */
+.tape { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.tape .context { color: var(--text-2); white-space: nowrap; }
+.split { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.split b { color: var(--text); font-weight: 600; }
+.split .buy { color: var(--up); font-weight: 600; }
+.split .sell { color: var(--down); font-weight: 600; }
+.sbar { display: inline-flex; flex: none; width: 120px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--border); }
+.sbar i { display: block; height: 100%; }
+.sbar i.buy { background: var(--up); }
+.sbar i.sell { background: var(--down); }
 .search {
     font: inherit;
     color: var(--text);
@@ -46,10 +59,12 @@ th.l, td.l { text-align: left; }
     th, td, thead th, tbody th { padding-left: 5px; padding-right: 5px; }
     .name { max-width: 9em; }
     .search { width: 10em; }
+    .side .word { display: none; }
 }
 @media (max-width: 399px) {
     body { font-size: 12px; }
     th, td, thead th, tbody th { padding-left: 4px; padding-right: 4px; }
+    .sbar { width: 72px; }
 }
 </style>
 </head>
@@ -57,6 +72,10 @@ th.l, td.l { text-align: left; }
 <div class="head">
     <div>
         <div class="title"><h1 id="heading">Table</h1><span class="venue" id="venue"></span></div>
+        <div class="tape" id="tape" hidden>
+            <div class="hero"><span class="value" id="last">–</span><span class="side" id="lastSide"></span><span class="context" id="span"></span></div>
+            <div class="split" id="split"></div>
+        </div>
     </div>
     <div class="controls" id="controls">
         <input type="search" class="search" id="search" placeholder="Search rows" aria-label="Search rows" autocomplete="off" hidden>
@@ -76,69 +95,160 @@ th.l, td.l { text-align: left; }
 <script>
 /* @include bridge.js */
 /* @include table.js */
+/* @include live.js */
 </script>
 <script>
 (function () {
     'use strict';
     var app = window.ccxtApp;
     var table = window.ccxtTable;
+    var labelled = table.labelled;
     var PAGE_SIZE = 25;
-    var KINDS = { time: true, text: true, side: true, price: true, number: true, rate: true };
+    var MAX_ROWS = 200; // the most rows show_table sends, and the most a live tape keeps
+    var KINDS = { time: true, text: true, side: true, price: true, number: true, rate: true, countdown: true, value: true };
     var TIME_FORMAT = { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' };
+    // trades come in bursts within one second: their time shows the milliseconds
+    var CLOCK_FORMAT = { hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3, hourCycle: 'h23' };
+    var DAY_CLOCK_FORMAT = { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3, hourCycle: 'h23' };
+    var DATE_FORMAT = { dateStyle: 'medium', timeStyle: 'medium' };
     var columns = [];
-    var rows = []; // every row of the payload
+    var rows = []; // every row of the payload, live updates merged in
     var matching = []; // the rows the search keeps
     var page = 0;
+    var serial = 0; // row keys: a row keeps its key (and with it focus) across live updates
     var layout = ''; // the columns the grid was built for: another set of columns is another grid
+    var units = { amount: '', cost: '', contractSize: 1, inverse: false };
+    var timeFormat = TIME_FORMAT;
     var source;
     var board = null;
     var nodes = {};
-    [ 'heading', 'venue', 'search', 'refresh', 'frame', 'mark', 'board', 'pager', 'previous', 'next', 'range', 'status', 'controls' ].forEach (function (id) {
+    [ 'heading', 'venue', 'tape', 'last', 'lastSide', 'span', 'split', 'search', 'refresh', 'frame', 'mark', 'board', 'pager', 'previous', 'next', 'range', 'status', 'controls' ].forEach (function (id) {
         nodes[id] = document.getElementById (id);
     });
     // drawn once into a 100 x 100 box; the svg's viewBox is the mark itself (see bridge.watermark)
     app.watermark (nodes.mark, 0, 0, 100, 100);
 
-    // funding rates are decimal fractions a few ten-thousandths in size: four decimals of a percent
+    function text (value) {
+        return (typeof value === 'string' && value) ? value : '';
+    }
+
+    function now () {
+        return window.ccxtLive.config.now ();
+    }
+
+    function dataOf () {
+        return (source && source.data && typeof source.data.data === 'string') ? source.data.data : '';
+    }
+
+    // Funding rates are decimal fractions a few ten-thousandths in size: four decimals of a
+    // percent. An annualised rate is a percent or more: two
     function rate (value) {
         if (!app.isNumber (value * 100)) {
             return '–';
         }
         var sign = (value > 0) ? '+' : ((value < 0) ? '−' : '');
-        return sign + app.number (Math.abs (value) * 100, { minimumFractionDigits: 4, maximumFractionDigits: 4 }) + '%';
+        var places = (Math.abs (value) * 100 >= 1) ? 2 : 4;
+        return sign + app.number (Math.abs (value) * 100, { minimumFractionDigits: places, maximumFractionDigits: places }) + '%';
+    }
+
+    // an amount of quote currency (cost, open-interest value): cents, or three significant
+    // digits below one; never the float noise of price × amount
+    function money (value) {
+        var size = Math.abs (value);
+        if (size >= 1e6) {
+            return app.compact (value);
+        }
+        return app.number (value, (size >= 1 || size === 0) ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumSignificantDigits: 3 });
+    }
+
+    function duration (ms) {
+        if (!app.isNumber (ms) || ms < 0) {
+            return '';
+        }
+        var seconds = Math.round (ms / 1000);
+        if (seconds < 120) {
+            return seconds + ' s';
+        }
+        var minutes = Math.round (seconds / 60);
+        if (minutes < 120) {
+            return minutes + ' min';
+        }
+        var hours = Math.round (minutes / 60);
+        return (hours < 48) ? hours + ' h' : Math.round (hours / 24) + ' days';
+    }
+
+    // "in 3 h 12 min" while the time is ahead; the time itself once it has passed
+    function countdown (value) {
+        if (Math.abs (value) > 8.64e15) {
+            return '–';
+        }
+        var left = value - now ();
+        if (!(left > 0)) {
+            return app.dateTime (value, TIME_FORMAT);
+        }
+        var minutes = Math.floor (left / 60000);
+        if (minutes < 1) {
+            return 'in ' + Math.max (1, Math.round (left / 1000)) + ' s';
+        }
+        if (minutes < 60) {
+            return 'in ' + minutes + ' min';
+        }
+        var hours = Math.floor (minutes / 60);
+        return 'in ' + hours + ' h ' + String (minutes % 60).padStart (2, '0') + ' min';
     }
 
     // what a cell shows, by the kind of its column — also what the search reads
     var TEXT = {
         time: function (value) {
             // outside the range a Date can hold, bridge.dateTime would throw
-            return (Math.abs (value) > 8.64e15) ? '–' : app.dateTime (value, TIME_FORMAT);
+            return (Math.abs (value) > 8.64e15) ? '–' : app.dateTime (value, timeFormat);
         },
         text: function (value) { return value; },
-        side: function (value) { return value.charAt (0).toUpperCase () + value.slice (1); },
+        side: function (value) {
+            var word = value.charAt (0).toUpperCase () + value.slice (1);
+            return (value === 'buy') ? '▲ ' + word : ((value === 'sell') ? '▼ ' + word : word);
+        },
         price: function (value) { return (Math.abs (value) >= 1e9) ? app.compact (value) : app.price (value); },
         number: function (value) { return (Math.abs (value) >= 1e6) ? app.compact (value) : app.number (value, { maximumFractionDigits: 8 }); },
-        rate: rate
+        rate: rate,
+        countdown: countdown,
+        value: money
     };
 
     function direction (value, up, down) {
         return (value === up) ? ' up' : ((value === down) ? ' down' : '');
     }
 
-    function fillCell (cell, column, value) {
-        var text = TEXT[column.kind] (value);
+    function fillCell (cell, column, value, row) {
+        var shown = TEXT[column.kind] (value);
         if (column.kind === 'text') {
-            var name = app.element ('span', 'name', text);
-            name.title = text;
+            var name = app.element ('span', 'name', shown);
+            name.title = shown;
             cell.appendChild (name);
         } else if (column.kind === 'side') {
-            cell.appendChild (app.element ('span', 'side' + direction (value, 'buy', 'sell'), text));
+            var side = app.element ('span', 'side' + direction (value, 'buy', 'sell'));
+            if (value === 'buy' || value === 'sell') {
+                side.appendChild (document.createTextNode ((value === 'buy') ? '▲ ' : '▼ '));
+                side.appendChild (app.element ('span', 'word', shown.slice (2)));
+            } else {
+                side.textContent = shown;
+            }
+            cell.appendChild (side);
+            if (row.fresh) {
+                cell.classList.add ((value === 'sell') ? 'flash-down' : 'flash-up');
+            }
         } else if (column.kind === 'rate') {
-            cell.appendChild (app.element ('span', 'delta' + direction (Math.sign (value), 1, -1), text));
+            cell.appendChild (app.element ('span', 'delta' + direction (Math.sign (value), 1, -1), shown));
+        } else if (column.kind === 'price') {
+            // a trade's price takes the colour of its side (the side cell says it in words)
+            cell.appendChild (app.element ('span', 'px' + direction (row.side, 'buy', 'sell'), shown));
         } else {
-            cell.textContent = text;
-            if (column.kind === 'time') {
+            cell.textContent = shown;
+            if (column.kind === 'time' || column.kind === 'countdown') {
                 cell.classList.add ('time');
+                if (Math.abs (value) <= 8.64e15) {
+                    cell.title = app.dateTime (value, DATE_FORMAT);
+                }
             }
         }
     }
@@ -147,14 +257,23 @@ th.l, td.l { text-align: left; }
         return column.kind === 'text' || column.kind === 'side';
     }
 
+    // the unit a trades column is counted in, named once in its header
+    function unitOf (column) {
+        if (dataOf () !== 'trades') {
+            return '';
+        }
+        return (column.key === 'amount') ? units.amount : ((column.key === 'cost') ? units.cost : '');
+    }
+
     function gridColumn (column, position) {
         return {
             key: column.key,
             label: column.label,
             hint: 'Sort by ' + column.label.toLowerCase (),
             text: isText (column),
-            left: column.kind === 'time',
+            left: column.kind === 'time' || column.kind === 'countdown',
             header: position === 0 && column.kind === 'text',
+            unit: function () { return unitOf (column); },
             fill: function (cell, row) {
                 var value = row[column.key];
                 if (value === undefined) {
@@ -162,7 +281,7 @@ th.l, td.l { text-align: left; }
                     cell.classList.add ('missing');
                     return;
                 }
-                fillCell (cell, column, value);
+                fillCell (cell, column, value, row);
             }
         };
     }
@@ -171,13 +290,16 @@ th.l, td.l { text-align: left; }
         return !!column && typeof column === 'object' && typeof column.key === 'string' && typeof column.label === 'string' && KINDS[column.kind] === true;
     }
 
-    // a cell is kept only as the type its column draws; anything else is a missing value
+    // a value is kept only as the type its column draws; anything else is a missing value
+    function cellValue (column, value) {
+        var valid = isText (column) ? (typeof value === 'string' && value.length > 0) : app.isNumber (value);
+        return valid ? value : undefined;
+    }
+
     function normalize (line, index) {
-        var row = { index: index, key: String (index) };
+        var row = { index: index, key: 'r' + (++serial) };
         columns.forEach (function (column, position) {
-            var value = Array.isArray (line) ? line[position] : undefined;
-            var valid = isText (column) ? (typeof value === 'string' && value.length > 0) : app.isNumber (value);
-            row[column.key] = valid ? value : undefined;
+            row[column.key] = cellValue (column, Array.isArray (line) ? line[position] : undefined);
         });
         return row;
     }
@@ -220,6 +342,110 @@ th.l, td.l { text-align: left; }
         nodes.range.textContent = matching.length ? (first + 1) + '–' + Math.min (first + PAGE_SIZE, matching.length) + ' of ' + matching.length : 'No rows match the search.';
     }
 
+    // ---- trades: the tape at a glance --------------------------------------------------
+
+    function setSide (node, side) {
+        var mark = direction (side, 'buy', 'sell');
+        node.className = 'side' + (mark || ' missing');
+        node.textContent = mark ? ((side === 'buy') ? '▲ Buy' : '▼ Sell') : '';
+    }
+
+    // the same arithmetic as the server's summary (summarizeTrades), over the rows on screen:
+    // the buy/sell split of the traded amount and the average weighted by base amount
+    function tradeStats () {
+        var out = { buy: 0, sell: 0, weighted: 0, weights: 0 };
+        rows.forEach (function (row) {
+            if (!app.isNumber (row.amount)) {
+                return;
+            }
+            if (row.side === 'buy') {
+                out.buy += row.amount;
+            } else if (row.side === 'sell') {
+                out.sell += row.amount;
+            }
+            if (!app.isNumber (row.price)) {
+                return;
+            }
+            var base = units.inverse ? ((row.price !== 0) ? row.amount * units.contractSize / row.price : 0) : row.amount * units.contractSize;
+            if (app.isNumber (base) && base > 0 && app.isNumber (row.price * base)) {
+                out.weighted += row.price * base;
+                out.weights += base;
+            }
+        });
+        var total = out.buy + out.sell;
+        out.total = app.isNumber (total) ? total : undefined;
+        out.share = (out.total > 0 && app.isNumber (out.buy / out.total)) ? out.buy / out.total : undefined;
+        out.vwap = (out.weights > 0 && app.isNumber (out.weighted / out.weights)) ? out.weighted / out.weights : undefined;
+        return out;
+    }
+
+    function newestRow () {
+        var newest;
+        rows.forEach (function (row) {
+            if (app.isNumber (row.timestamp) && (newest === undefined || row.timestamp > newest.timestamp)) {
+                newest = row;
+            }
+        });
+        return newest;
+    }
+
+    function oldestTime () {
+        var oldest;
+        rows.forEach (function (row) {
+            if (app.isNumber (row.timestamp) && (oldest === undefined || row.timestamp < oldest)) {
+                oldest = row.timestamp;
+            }
+        });
+        return oldest;
+    }
+
+    function drawTape () {
+        var newest = (dataOf () === 'trades') ? newestRow () : undefined;
+        nodes.tape.hidden = !newest;
+        if (!newest) {
+            return;
+        }
+        nodes.last.textContent = app.isNumber (newest.price) ? TEXT.price (newest.price) : '–';
+        setSide (nodes.lastSide, newest.side);
+        var span = duration (newest.timestamp - oldestTime ());
+        nodes.span.textContent = 'last trade' + ((span && rows.length > 1) ? ' · ' + rows.length + ' trades over ' + span : '');
+        var figures = tradeStats ();
+        var split = nodes.split;
+        split.textContent = '';
+        if (figures.share !== undefined) {
+            var bar = app.element ('span', 'sbar');
+            bar.setAttribute ('aria-hidden', 'true');
+            var buy = app.element ('i', 'buy');
+            buy.style.width = (figures.share * 100).toFixed (2) + '%';
+            var sell = app.element ('i', 'sell');
+            sell.style.width = ((1 - figures.share) * 100).toFixed (2) + '%';
+            bar.appendChild (buy);
+            bar.appendChild (sell);
+            split.appendChild (bar);
+            split.appendChild (app.element ('span', 'buy', '▲ Buy ' + app.number (figures.share * 100, { maximumFractionDigits: 1 }) + '%'));
+            split.appendChild (app.element ('span', 'sell', '▼ Sell ' + app.number ((1 - figures.share) * 100, { maximumFractionDigits: 1 }) + '%'));
+            labelled (split, 'of', TEXT.number (figures.total) + (units.amount ? ' ' + units.amount : ''));
+        } else {
+            split.appendChild (app.element ('span', '', 'Buy/sell split not available'));
+        }
+        if (figures.vwap !== undefined) {
+            labelled (split, 'VWAP', TEXT.price (figures.vwap));
+        }
+    }
+
+    // a tape within one day reads its clock times; one that spans days names the day too
+    function chooseTimeFormat () {
+        if (dataOf () !== 'trades') {
+            timeFormat = TIME_FORMAT;
+            return;
+        }
+        var newest = newestRow ();
+        var oldest = oldestTime ();
+        timeFormat = (newest && oldest !== undefined && newest.timestamp - oldest > 86400000) ? DAY_CLOCK_FORMAT : CLOCK_FORMAT;
+    }
+
+    // ---- drawing ------------------------------------------------------------------------
+
     // the rows or the page changed: the same table, drawn again
     function redraw () {
         showCounts ();
@@ -229,18 +455,38 @@ th.l, td.l { text-align: left; }
         }
     }
 
+    // new values from a live update: the same table drawn again where the reader is (focus,
+    // scroll, sort, search and page stay)
+    function redrawInPlace () {
+        chooseTimeFormat ();
+        drawTape ();
+        search ();
+        if (!board || !board.built ()) {
+            render ();
+            return;
+        }
+        var kept = board.place ();
+        showCounts ();
+        board.refresh ();
+        board.restore (kept);
+        // a flash is shown once: a later sort or rebuild redraws the cell without it
+        rows.forEach (function (row) { delete row.fresh; });
+    }
+
     function render () {
         var data = source.data;
         if (!data) {
             return;
         }
         var kept = board ? board.place () : null;
+        chooseTimeFormat ();
         search ();
         nodes.heading.textContent = (typeof data.title === 'string' && data.title) ? data.title : 'Table';
         nodes.refresh.hidden = !app.canCallTools ();
         nodes.refresh.disabled = source.busy;
         nodes.search.hidden = !rows.length || !board;
         nodes.board.textContent = '';
+        drawTape ();
         if (board) {
             board.clear ();
         }
@@ -256,6 +502,7 @@ th.l, td.l { text-align: left; }
         if (kept) {
             board.restore (kept);
         }
+        rows.forEach (function (row) { delete row.fresh; });
     }
 
     function newGrid () {
@@ -287,13 +534,24 @@ th.l, td.l { text-align: left; }
             columns = payload.columns.filter (usableColumn);
             rows = payload.rows.map (normalize);
             page = 0;
-            var next = JSON.stringify (columns.map (function (column) { return [ column.key, column.kind ]; }));
+            var inverse = payload.inverse === true;
+            var amountUnit = text (payload.amountUnit) || text (payload.base);
+            units = {
+                // a contract market's amounts are contracts; ccxt reports an inverse
+                // contract's cost in the base currency
+                amount: amountUnit,
+                cost: inverse ? text (payload.base) : text (payload.quote),
+                contractSize: (app.isNumber (payload.contractSize) && payload.contractSize > 0) ? payload.contractSize : 1,
+                inverse: inverse
+            };
+            var next = JSON.stringify ([ columns.map (function (column) { return [ column.key, column.kind ]; }), units.amount, units.cost ]);
             if (next !== layout) {
                 layout = next;
                 nodes.board.textContent = '';
                 nodes.search.value = '';
                 board = columns.length ? newGrid () : null;
             }
+            live.restart ();
             var absent = Array.isArray (payload.missing) ? payload.missing.filter (function (symbol) { return typeof symbol === 'string'; }) : [];
             source.setStatus (absent.length ? 'No data for ' + absent.slice (0, 5).join (', ') + ((absent.length > 5) ? ' and ' + (absent.length - 5) + ' more' : '') + '.' : '');
         },
@@ -301,6 +559,163 @@ th.l, td.l { text-align: left; }
         fallbackArgs: function () {
             var data = source.data;
             return { exchange: data.exchange, data: data.data, symbols: data.symbols, timeframe: data.timeframe, limit: data.limit };
+        },
+        defer: function (retry) {
+            if (!live.inFlight ()) {
+                return false;
+            }
+            live.run (retry);
+            return true;
+        },
+        connected: function () {
+            if (source.data) {
+                live.start ();
+            }
+        }
+    });
+
+    // ---- live updates ---------------------------------------------------------------------
+
+    function rowLimit () {
+        var limit = source.data && source.data.limit;
+        return (app.isNumber (limit) && limit >= 1) ? Math.min (MAX_ROWS, Math.floor (limit)) : MAX_ROWS;
+    }
+
+    function signature (row) {
+        return [ row.timestamp, row.side, row.price, row.amount ].join ('|');
+    }
+
+    // New trades go on top and the tape keeps its length. The server sends the trades AT the
+    // newest time the view holds again (several share a millisecond): as many of those as the
+    // view already has are skipped. "replace" is the latest window, after a gap the server
+    // could not fill: it takes the place of the rows
+    function mergeTrades (update) {
+        var incoming = (Array.isArray (update.trades) ? update.trades : []).filter (function (trade) { return !!trade && typeof trade === 'object'; }).map (function (trade) {
+            var row = { key: 'r' + (++serial), fresh: true };
+            columns.forEach (function (column) {
+                row[column.key] = cellValue (column, trade[column.key]);
+            });
+            return row;
+        }).filter (function (row) { return app.isNumber (row.timestamp); });
+        var next;
+        if (update.replace === true) {
+            next = incoming;
+        } else {
+            var newest = newestRow ();
+            var held = {};
+            rows.forEach (function (row) {
+                if (newest && row.timestamp === newest.timestamp) {
+                    held['$' + signature (row)] = (held['$' + signature (row)] || 0) + 1;
+                }
+            });
+            var fresh = incoming.filter (function (row) {
+                if (newest && row.timestamp < newest.timestamp) {
+                    return false;
+                }
+                var key = '$' + signature (row);
+                if (held[key]) {
+                    held[key]--;
+                    return false;
+                }
+                return true;
+            });
+            if (!fresh.length) {
+                return; // nothing new: leave the table (and the reader's place in it) alone
+            }
+            next = fresh.concat (rows);
+        }
+        next.sort (function (a, b) { return b.timestamp - a.timestamp; });
+        rows = next.slice (0, rowLimit ());
+        rows.forEach (function (row, position) { row.index = position; });
+        redrawInPlace ();
+    }
+
+    // new rates for the rows the board has (by symbol); a value the update lacks keeps its
+    // last one, and a rate that moved flashes
+    function mergeFunding (update) {
+        var keys = Array.isArray (update.columns) ? update.columns.map (function (column) { return (column && typeof column.key === 'string') ? column.key : ''; }) : [];
+        var symbolAt = keys.indexOf ('symbol');
+        if (symbolAt === -1 || !Array.isArray (update.rows)) {
+            return;
+        }
+        var bySymbol = {};
+        update.rows.forEach (function (line) {
+            if (Array.isArray (line) && typeof line[symbolAt] === 'string') {
+                bySymbol['$' + line[symbolAt]] = line;
+            }
+        });
+        var changed = false;
+        rows.forEach (function (row) {
+            var line = (typeof row.symbol === 'string') ? bySymbol['$' + row.symbol] : undefined;
+            if (!line) {
+                return;
+            }
+            columns.forEach (function (column) {
+                var at = keys.indexOf (column.key);
+                var value = (at === -1) ? undefined : cellValue (column, line[at]);
+                if (value !== undefined && value !== row[column.key]) {
+                    row[column.key] = value;
+                    changed = true;
+                }
+            });
+        });
+        // countdowns move with the clock even when no rate did
+        if (changed || columns.some (function (column) { return column.kind === 'countdown'; })) {
+            redrawInPlace ();
+        }
+    }
+
+    function symbolsToPoll () {
+        var data = source.data || {};
+        return (Array.isArray (data.symbols) ? data.symbols : []).filter (function (symbol) { return typeof symbol === 'string' && symbol; }).slice (0, 20);
+    }
+
+    var live = window.ccxtLive.attach ({
+        view: function () { return (dataOf () === 'funding_rates') ? 'funding' : 'trades'; },
+        slot: nodes.controls,
+        busy: function () { return source.busy; },
+        // Recent trades follow the market (a render with since is a window of the past and stays
+        // static), and current funding rates refresh slowly; the history and open-interest
+        // tables have no live view. A render with exchange params cannot be repeated by
+        // live_update: it stays static too
+        request: function () {
+            var data = source.data;
+            var args = source.args;
+            var kind = dataOf ();
+            if (!data || (kind !== 'trades' && kind !== 'funding_rates') || (args && args.params && typeof args.params === 'object' && Object.keys (args.params).length)) {
+                return null;
+            }
+            var symbols = symbolsToPoll ();
+            var request = { exchange: data.exchange || (args && args.exchange) };
+            if (!request.exchange || !symbols.length) {
+                return null;
+            }
+            if (kind === 'trades') {
+                if (args && args.since !== undefined && args.since !== null && args.since !== '') {
+                    return null;
+                }
+                request.symbol = symbols[0];
+                var newest = newestRow ();
+                if (newest) {
+                    request.since = newest.timestamp;
+                }
+            } else {
+                request.symbols = symbols;
+            }
+            if (args && typeof args.marketType === 'string') {
+                request.marketType = args.marketType;
+            }
+            if (args && args.prediction === true) {
+                request.prediction = true;
+            }
+            return request;
+        },
+        apply: function (content) {
+            if (content.trades && typeof content.trades === 'object' && dataOf () === 'trades') {
+                mergeTrades (content.trades);
+            } else if (content.funding && typeof content.funding === 'object' && dataOf () === 'funding_rates') {
+                mergeFunding (content.funding);
+            }
         }
     });
 

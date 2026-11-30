@@ -363,3 +363,54 @@ test ('live: one client (an IP address, a ChatGPT user) can keep only LIVE_MAX_S
         await h.close ();
     }
 });
+
+// show_table's live views on the hosted server: trades over the shared stream, REST through the guard
+const TAPE = { 'view': 'trades', 'exchange': 'alpha', 'symbol': 'BTC/USDT' };
+
+test ('live trades: REST through the guard with one argument set (cached for every viewer), then the shared stream from since on', async () => {
+    const h = await startHarness ();
+    try {
+        const first = await callTool (h.url, 'live_update', TAPE);
+        assert.equal (first.result.isError, undefined, first.result?.content?.[0]?.text);
+        assert.equal (first.result.structuredContent.source, 'rest');
+        assert.equal (first.result.structuredContent.trades.replace, true);
+        assert.equal (h.venue.upstreamCalls ('fetchTrades'), 1);
+        assert.deepEqual (h.venue.control.calls.find ((call) => call.method === 'fetchTrades')?.args, [ 'BTC/USDT', undefined, 100 ]);
+        // another viewer, another since (older than the stream reaches back): the same REST
+        // request, answered by the guard's cache
+        const other = await callTool (h.url, 'live_update', { ...TAPE, 'since': 1700000000000 });
+        assert.equal (other.result.structuredContent.source, 'cache');
+        assert.equal (h.venue.upstreamCalls ('fetchTrades'), 1);
+        // the fake stream holds the last ten seconds: a view that holds trades up to 5 s ago is continued from it
+        await waitFor (() => h.server.runtime.live.stats ().streams === 1, 2000);
+        const live = await untilStream (h.url, { ...TAPE, 'since': Date.now () - 5000 });
+        const tape = live.result.structuredContent.trades;
+        assert.equal (tape.replace, false);
+        assert.ok (tape.trades.length >= 1 && tape.trades.length <= 6, String (tape.trades.length));
+        assert.ok (tape.trades.every ((trade: any, i: number, all: any[]) => i === 0 || all[i - 1].timestamp >= trade.timestamp), 'newest first');
+        assert.equal (live.result.structuredContent.nextPollMs, 2000);
+        assert.ok (h.venue.control.ws.watches.some ((watch) => watch.method === 'watchTrades'));
+    } finally {
+        await h.close ();
+    }
+});
+
+test ('live funding: REST only through the guard, every 30 s, no stream', async () => {
+    const h = await startHarness ();
+    try {
+        const args = { 'view': 'funding', 'exchange': 'alpha', 'symbols': [ 'BTC/USDT:USDT', 'ETH/USDT' ] };
+        const first = await callTool (h.url, 'live_update', args);
+        assert.equal (first.result.isError, undefined, first.result?.content?.[0]?.text);
+        const content = first.result.structuredContent;
+        assert.equal (content.source, 'rest');
+        assert.equal (content.nextPollMs, 30000);
+        assert.deepEqual (content.funding.rows.map ((row: any) => row[0]), [ 'BTC/USDT:USDT', 'ETH/USDT' ]);
+        const second = await callTool (h.url, 'live_update', { ...args, 'symbols': [ 'ETH/USDT', 'BTC/USDT:USDT' ] });
+        assert.equal (second.result.structuredContent.source, 'cache', 'the same symbol set in any order is one cache entry');
+        assert.equal (h.venue.upstreamCalls ('fetchFundingRates'), 1);
+        assert.equal (h.server.runtime.live.stats ().streams, 0);
+        assert.equal (h.venue.control.ws.instances.length, 0);
+    } finally {
+        await h.close ();
+    }
+});

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DOM_SKIP, firstColumn, headerButton, openViewWith, press, rowsOf, visibleText } from '../helpers/dom.js';
 import type { Host } from '../helpers/dom.js';
 // @ts-ignore — plain .mjs shared with the preview script, no type declarations
-import { bookPayload, chartPayload, tablePayload, tickersPayload } from '../../scripts/preview-payloads.mjs';
+import { bookPayload, chartPayload, tablePayload, tickersPayload, tradesTablePayload, fundingTablePayload } from '../../scripts/preview-payloads.mjs';
 
 // Every view EXECUTED with the preview's canned payloads (and with hostile ones), through the
 // same fake host as the bridge tests. No layout here: what is asserted is the text and the
@@ -119,7 +119,7 @@ test ('view table: text, side, price and number columns, missing cells, hostile 
         const document = host.document;
         assert.deepEqual ([ ...document.querySelectorAll ('thead button') ].map ((button: any) => button.textContent.trim ()), [ 'Symbol', 'Side', 'Price', 'Amount' ], 'a column of an unknown kind is not drawn');
         const cells = rowsOf (document).map ((row: any) => [ ...row.cells ].map ((cell: any) => cell.textContent));
-        assert.deepEqual (cells, [ [ 'BTC/USDT', 'Buy', '94,250.12', '0.4885' ], [ HOSTILE, 'Sell', '–', '12.35M' ], [ 'ETH/USDT', '–', '–', '–' ], [ '–', '–', '–', '–' ] ]);
+        assert.deepEqual (cells, [ [ 'BTC/USDT', '▲ Buy', '94,250.12', '0.4885' ], [ HOSTILE, '▼ Sell', '–', '12.35M' ], [ 'ETH/USDT', '–', '–', '–' ], [ '–', '–', '–', '–' ] ]);
         assert.ok (document.querySelector ('.side.up') !== null && document.querySelector ('.side.down') !== null);
         assert.equal (rowsOf (document)[0].cells[0].tagName, 'TH', 'a leading text column is the row header');
         assertInert (host, 'table');
@@ -181,7 +181,7 @@ test ('view table: 25 rows a page, a search over what the cells show, and the CC
         type ('sell');
         assert.equal (byId ('venue').textContent, 'Binance · BTC/USDT · 20 of 60 rows');
         assert.equal (rowsOf (document).length, 20);
-        assert.ok (rowsOf (document).every ((row: any) => row.cells[1].textContent === 'Sell'));
+        assert.ok (rowsOf (document).every ((row: any) => row.cells[1].textContent === '▼ Sell'));
         assert.equal (byId ('pager').hidden, true, 'one page needs no pager');
         type ('  SELL 157 ');
         assert.deepEqual (prices (), [ '157.00' ]);
@@ -194,6 +194,78 @@ test ('view table: 25 rows a page, a search over what the cells show, and the CC
         assert.equal (byId ('venue').textContent, 'Binance · BTC/USDT · 60 rows');
         assert.equal (byId ('range').textContent, '1–25 of 60');
         assertClean (host, 'paged table');
+    } finally {
+        await host.close ();
+    }
+});
+
+test ('view table (trades): the tape strip, times to the millisecond, units in the headers, sides in words and colour, cost to the cent', { 'skip': DOM_SKIP }, async () => {
+    const payload = tradesTablePayload ();
+    const host = await openViewWith ('table', { 'exchange': 'binance', 'data': 'trades', 'symbols': [ 'BTC/USDT' ] }, payload);
+    try {
+        const document = host.document;
+        const byId = (id: string) => document.getElementById (id);
+        assert.equal (byId ('tape').hidden, false);
+        assert.equal (byId ('last').textContent, '94,250.12');
+        assert.equal (byId ('lastSide').textContent, (payload.rows[0][1] === 'buy') ? '▲ Buy' : '▼ Sell');
+        assert.match (byId ('span').textContent, /^last trade · 60 trades over \d+ s$/);
+        const split = byId ('split').textContent;
+        assert.match (split, /^▲ Buy [\d.]+%▼ Sell [\d.]+%of [\d.,]+ BTCVWAP 94,2\d\d\.\d+$/);
+        assert.equal (byId ('split').querySelector ('.sbar').getAttribute ('aria-hidden'), 'true', 'the bar only repeats the labelled shares');
+        // the same arithmetic as the server: shares of the traded amount, VWAP by amount
+        const buy = payload.rows.filter ((row: any) => row[1] === 'buy').reduce ((sum: number, row: any) => sum + row[3], 0);
+        const total = payload.rows.reduce ((sum: number, row: any) => sum + row[3], 0);
+        assert.ok (split.includes ('Buy ' + (Math.round (buy / total * 1000) / 10) + '%'), split);
+        assert.deepEqual ([ ...document.querySelectorAll ('thead button') ].map ((button: any) => button.textContent.trim ()), [ 'Time', 'Side', 'Price', 'Amount BTC', 'Cost USDT' ]);
+        const first = rowsOf (document)[0];
+        assert.equal (first.cells[0].textContent, '12:00:00.000', 'a one-day tape reads clock times to the millisecond');
+        assert.match (first.cells[0].title, /2026/, 'the date is in the tooltip');
+        assert.equal (first.cells[1].textContent, (payload.rows[0][1] === 'buy') ? '▲ Buy' : '▼ Sell');
+        assert.ok (first.cells[2].querySelector ((payload.rows[0][1] === 'buy') ? '.px.up' : '.px.down') !== null, 'the price takes the colour of its side');
+        assert.match (first.cells[4].textContent, /^[\d,]+\.\d\d$/, 'cost to the cent, never the float of price × amount');
+        // still show_table: a search and pages
+        assert.equal (byId ('search').hidden, false);
+        assert.equal (byId ('range').textContent, '1–25 of 60');
+        assertClean (host, 'trades table');
+    } finally {
+        await host.close ();
+    }
+    // a tape that spans days names the day in its times; a contract market counts contracts
+    const days = tradesTablePayload (10);
+    days.rows[9][0] -= 3 * 86400000;
+    Object.assign (days, { 'amountUnit': 'contracts', 'contractSize': 0.01 });
+    const spanning = await openViewWith ('table', {}, days);
+    try {
+        assert.match (rowsOf (spanning.document)[0].cells[0].textContent, /^Nov 23, 12:00:00\.000$/);
+        assert.match (spanning.document.querySelectorAll ('thead button')[3].textContent, /Amount contracts/);
+        assertClean (spanning, 'trades over days');
+        // one page: every column sorts and the third press restores the tape order
+        await sortEveryColumn (spanning, 'trades table');
+    } finally {
+        await spanning.close ();
+    }
+});
+
+test ('view table (funding rates): signed and coloured rates, an annualised rate only where the interval was reported, a countdown to the next funding', { 'skip': DOM_SKIP }, async () => {
+    const payload = fundingTablePayload (Date.now ());
+    const host = await openViewWith ('table', { 'exchange': 'binance', 'data': 'funding_rates', 'symbols': payload.symbols }, payload);
+    try {
+        const document = host.document;
+        assert.equal (document.getElementById ('tape').hidden, true, 'the trades strip is for trades only');
+        assert.deepEqual ([ ...document.querySelectorAll ('thead button') ].map ((button: any) => button.textContent.trim ()), [ 'Symbol', 'Funding rate', 'Annualised', 'Interval', 'Next funding', 'Next rate', 'Mark price', 'Index price' ]);
+        const cells = (symbol: string) => [ ...(rowsOf (document).find ((row: any) => row.cells[0].textContent.trim () === symbol) as any).cells ].map ((cell: any) => cell.textContent);
+        const btc = cells ('BTC/USDT:USDT');
+        assert.deepEqual (btc.slice (1, 4), [ '+0.0100%', '+10.95%', '8h' ]);
+        assert.match (btc[4], /^in 3 h 1[12] min$/);
+        assert.deepEqual (cells ('PEPE/USDT:USDT').slice (1, 3), [ '−0.0751%', '−657.88%' ]);
+        assert.match (cells ('PEPE/USDT:USDT')[4], /^in 1[12] min$/);
+        assert.deepEqual (cells ('NEW/USDT:USDT').slice (1, 6), [ '+0.0500%', '–', '–', '–', '–' ], 'no interval: no annualised rate, no countdown');
+        assert.equal (cells ('DOGE/USDT:USDT')[1], '0.0000%');
+        const sol = rowsOf (document).find ((row: any) => row.cells[0].textContent.trim () === 'SOL/USDT:USDT') as any;
+        assert.ok (sol.cells[1].querySelector ('.delta.down') !== null);
+        assert.ok (sol.cells[4].title.length > 0, 'the absolute time is in the tooltip');
+        assertClean (host, 'funding table');
+        await sortEveryColumn (host, 'funding table');
     } finally {
         await host.close ();
     }
@@ -340,7 +412,7 @@ test ('view orderbook: Refresh calls show_orderbook through the host with the or
 // "attached" is the hosted server's answer when it could not tell whether the host renders
 // views: the dataset is there, so the view draws it exactly like a "displayed" one
 test ('views: an "attached" payload is drawn like a "displayed" one; a summary-only first result says why', { 'skip': DOM_SKIP }, async () => {
-    for (const [ view, payload ] of [ [ 'chart', chartPayload () ], [ 'orderbook', bookPayload () ], [ 'tickers', tickersPayload () ], [ 'table', tablePayload () ] ] as [ string, any ][]) {
+    for (const [ view, payload ] of [ [ 'chart', chartPayload () ], [ 'orderbook', bookPayload () ], [ 'tickers', tickersPayload () ], [ 'table', tablePayload () ], [ 'table', tradesTablePayload () ], [ 'table', fundingTablePayload () ] ] as [ string, any ][]) {
         const attached = await openViewWith (view, {}, { ...payload, 'ui': 'attached' });
         try {
             assert.doesNotMatch (attached.document.getElementById ('status').textContent, /Could not load/, view);
@@ -397,15 +469,17 @@ function corrupt (value: any, replacement: any): any {
     return value;
 }
 
-const ALL_VIEWS: [ string, Record<string, any> ][] = [
+const ALL_VIEWS: [ string, Record<string, any>, string? ][] = [
     [ 'tickers', tickersPayload () ],
     [ 'chart', chartPayload () ],
     [ 'orderbook', bookPayload () ],
     [ 'table', tablePayload () ],
+    [ 'table', tradesTablePayload (), 'table (trades)' ],
+    [ 'table', fundingTablePayload (), 'table (funding rates)' ],
 ];
 
-for (const [ view, payload ] of ALL_VIEWS) {
-    test ('view ' + view + ': hostile strings in the payload are rendered as text', { 'skip': DOM_SKIP }, async () => {
+for (const [ view, payload, label = view ] of ALL_VIEWS) {
+    test ('view ' + label + ': hostile strings in the payload are rendered as text', { 'skip': DOM_SKIP }, async () => {
         const hostile = poison (payload);
         const host = await openViewWith (view, { 'exchange': HOSTILE, 'symbol': HOSTILE }, hostile);
         try {
@@ -426,7 +500,7 @@ for (const [ view, payload ] of ALL_VIEWS) {
         }
     });
 
-    test ('view ' + view + ': numbers that are not numbers never print as NaN, undefined or Infinity', { 'skip': DOM_SKIP }, async () => {
+    test ('view ' + label + ': numbers that are not numbers never print as NaN, undefined or Infinity', { 'skip': DOM_SKIP }, async () => {
         // NaN and Infinity cannot arrive as JSON, but null and strings can — and a host may
         // hand the view an object it built itself
         for (const replacement of [ null, NaN, -Infinity, 'x', {}, 1e308, -0 ]) {
@@ -447,7 +521,7 @@ for (const [ view, payload ] of ALL_VIEWS) {
         }
     });
 
-    test ('view ' + view + ': a payload of the wrong shape is refused with a message, not an exception', { 'skip': DOM_SKIP }, async () => {
+    test ('view ' + label + ': a payload of the wrong shape is refused with a message, not an exception', { 'skip': DOM_SKIP }, async () => {
         for (const bad of [ {}, { 'view': view }, { 'view': 'nope' }, { 'view': view, 'tickers': 'x', 'candles': 'x', 'bids': 1, 'asks': 2 } ]) {
             const host = await openViewWith (view, {}, bad);
             try {

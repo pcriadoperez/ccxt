@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { DOM_SKIP, firstColumn, openView, plain, rowsOf, viewHtml } from '../helpers/dom.js';
+import { DOM_SKIP, firstColumn, headerButton, openView, plain, rowsOf, viewHtml, visibleText } from '../helpers/dom.js';
 import type { Host, HostOptions } from '../helpers/dom.js';
 // @ts-ignore — plain .mjs shared with the preview script, no type declarations
-import { bookPayload, chartPayload, tickersPayload, STEP } from '../../scripts/preview-payloads.mjs';
+import { bookPayload, chartPayload, tickersPayload, tablePayload, tradesTablePayload, fundingTablePayload, STEP } from '../../scripts/preview-payloads.mjs';
 
 // Live mode (ts/ui/live.js) EXECUTED in all three views against the fake host, on a fake clock:
 // the page's setTimeout / clearTimeout are replaced before its scripts run, so every poll, backoff
@@ -1101,4 +1101,126 @@ test ('live: the indicator has a fixed width, so its states never move the contr
     assert.match (rule[1], /overflow: hidden;/);
     assert.match (rule[1], /flex: none;/);
     assert.match (css, /\.live \.at \{[^}]*text-overflow: ellipsis;/);
+});
+
+// ---- show_table: live trades and funding -------------------------------------------------
+
+function assertTableClean (host: Live): void {
+    assert.deepEqual (host.errors, []);
+    const text = visibleText (host.document.body);
+    assert.ok (!/NaN|undefined|Infinity/.test (text), 'a non-value was printed: ' + text.slice (0, 200));
+}
+
+function tradesUpdate (trades: any[], extra: Record<string, any> = {}, replace = false): any {
+    return { 'ok': true, 'view': 'trades', 'exchange': 'binance', 'source': 'stream', 'asOf': NOW, 'nextPollMs': 2000, 'trades': { 'symbol': 'BTC/USDT', replace, trades }, ...extra };
+}
+
+test ('live table (trades): new trades go on top, the tape keeps its length, sort, search, page and focus stay; Live while streamed', { 'skip': DOM_SKIP }, async () => {
+    const payload = tradesTablePayload ();
+    const args = { 'exchange': 'binance', 'data': 'trades', 'symbols': [ 'BTC/USDT' ] };
+    const host = await openLive ('table', args, payload);
+    try {
+        const document = host.document;
+        const newest = payload.rows[0];
+        const request = await firstPoll (host);
+        assert.deepEqual (request.params.arguments, { 'view': 'trades', 'exchange': 'binance', 'symbol': 'BTC/USDT', 'since': newest[0] });
+        // the trade at since comes again (the server cannot tell which of a millisecond's trades
+        // the view has) and is skipped; two newer ones are new
+        const repeat = { 'id': 'x', 'timestamp': newest[0], 'side': newest[1], 'price': newest[2], 'amount': newest[3], 'cost': newest[4] };
+        await host.answer (tradesUpdate ([
+            { 'id': 'n2', 'timestamp': newest[0] + 900, 'side': 'sell', 'price': 94300.5, 'amount': 0.25, 'cost': 23575.125 },
+            { 'id': 'n1', 'timestamp': newest[0] + 400, 'side': 'buy', 'price': 94299, 'amount': 0.1, 'cost': 9429.9 },
+            repeat,
+        ]));
+        assert.equal (host.label (), 'Live');
+        assert.equal (document.getElementById ('venue').textContent, 'Binance · BTC/USDT · 60 rows', 'the tape keeps its length');
+        const prices = () => rowsOf (document).map ((row: any) => row.cells[2].textContent);
+        assert.deepEqual (prices ().slice (0, 3), [ '94,300.50', '94,299.00', '94,250.12' ]);
+        assert.ok (rowsOf (document)[0].cells[1].classList.contains ('flash-down'), 'a new sell flashes');
+        assert.ok (!rowsOf (document)[2].cells[1].classList.contains ('flash-up') && !rowsOf (document)[2].cells[1].classList.contains ('flash-down'));
+        assert.equal (document.getElementById ('last').textContent, '94,300.50');
+        assert.equal (document.getElementById ('lastSide').textContent, '▼ Sell');
+        // sorted by price, searched for sells, on a later page: an update keeps all three
+        headerButton (document, 'Price').click ();
+        const search = document.getElementById ('search');
+        search.value = 'sell';
+        search.dispatchEvent (new host.window.Event ('input', { 'bubbles': true }));
+        const shown = Number (/(\d+) of 60 rows/.exec (document.getElementById ('venue').textContent)?.[1]);
+        assert.ok (shown > 0);
+        const focused = rowsOf (document)[1];
+        focused.focus ();
+        const key = focused.getAttribute ('data-key');
+        await host.clock.advance (2000);
+        await host.answer (tradesUpdate ([ { 'id': 'n3', 'timestamp': newest[0] + 1500, 'side': 'sell', 'price': 1, 'amount': 1, 'cost': 1 } ]));
+        assert.equal (search.value, 'sell');
+        assert.ok (rowsOf (document).every ((row: any) => row.cells[1].textContent === '▼ Sell'), 'the search still applies');
+        const after = rowsOf (document).map ((row: any) => Number (row.cells[2].textContent.replace (/,/g, '')));
+        assert.deepEqual (after, after.slice ().sort ((a, b) => b - a), 'still sorted by price');
+        assert.equal (document.activeElement.getAttribute ('data-key'), key, 'focus stays on the same trade');
+        assert.match (document.getElementById ('venue').textContent, /of 60 rows/);
+        // the next poll asks for what came after the newest trade
+        await host.clock.advance (2000);
+        assert.equal (host.polls ().at (-1).params.arguments.since, newest[0] + 1500);
+        assertTableClean (host);
+    } finally {
+        await host.close ();
+    }
+});
+
+test ('live table (trades): a "replace" update is the latest window; stale stream data reads Delayed; a historical window stays static', { 'skip': DOM_SKIP }, async () => {
+    const payload = tradesTablePayload (30);
+    const host = await openLive ('table', { 'exchange': 'binance', 'data': 'trades', 'symbols': [ 'BTC/USDT' ] }, payload);
+    try {
+        await firstPoll (host);
+        const start = payload.rows[0][0] + 600000;
+        await host.answer (tradesUpdate (Array.from ({ 'length': 5 }, (_, i) => ({ 'id': 'r' + i, 'timestamp': start - i * 10, 'side': 'buy', 'price': 95000 + i, 'amount': 1, 'cost': 95000 + i })), { 'stale': true }, true));
+        assert.equal (rowsOf (host.document).length, 5, 'the old tape was replaced');
+        assert.equal (host.label (), 'Delayed');
+    } finally {
+        await host.close ();
+    }
+    for (const [ label, args, table ] of [
+        [ 'trades since a past time', { 'exchange': 'binance', 'data': 'trades', 'symbols': [ 'BTC/USDT' ], 'since': '2026-01-01T00:00:00Z' }, tradesTablePayload () ],
+        [ 'funding rate history', { 'exchange': 'binance', 'data': 'funding_rate_history', 'symbols': [ 'BTC/USDT:USDT' ] }, tablePayload () ],
+        [ 'exchange params', { 'exchange': 'binance', 'data': 'trades', 'symbols': [ 'BTC/USDT' ], 'params': { 'type': 'spot' } }, tradesTablePayload () ],
+    ] as [ string, any, any ][]) {
+        const still = await openLive ('table', args, table);
+        try {
+            await still.clock.advance (30000);
+            assert.equal (still.polls ().length, 0, label + ' stays static');
+        } finally {
+            await still.close ();
+        }
+    }
+});
+
+test ('live table (funding rates): polled every 30 s from REST for the symbols on the board; a moved rate is redrawn in place', { 'skip': DOM_SKIP }, async () => {
+    const payload = fundingTablePayload (NOW);
+    const args = { 'exchange': 'binance', 'data': 'funding_rates', 'symbols': payload.symbols, 'marketType': 'swap' };
+    const host = await openLive ('table', args, payload);
+    try {
+        const document = host.document;
+        const request = await firstPoll (host);
+        assert.deepEqual (request.params.arguments, { 'view': 'funding', 'exchange': 'binance', 'symbols': payload.symbols, 'marketType': 'swap' });
+        headerButton (document, 'Funding rate').click ();
+        const order = firstColumn (document);
+        const rows = payload.rows.map ((row: any) => row.slice ());
+        rows[0][1] = 0.0009; // BTC's rate jumps to the top
+        rows[0][2] = 0.9855;
+        await host.answer ({ 'ok': true, 'view': 'funding', 'exchange': 'binance', 'source': 'cache', 'asOf': NOW, 'nextPollMs': 30000, 'funding': { 'columns': payload.columns, rows } });
+        assert.equal (host.label (), 'Delayed', 'polled, not streamed');
+        assert.equal (firstColumn (document)[0], 'BTC/USDT:USDT', 'the sort order applies to the new rate');
+        assert.notDeepEqual (firstColumn (document), order);
+        const btc = rowsOf (document)[0];
+        assert.deepEqual ([ btc.cells[1].textContent, btc.cells[2].textContent ], [ '+0.0900%', '+98.55%' ]);
+        assert.equal (rowsOf (document).length, payload.rows.length);
+        // the next poll waits the 30 s the server asked for
+        await host.clock.advance (29000);
+        assert.equal (host.polls ().length, 1);
+        await host.clock.advance (2000);
+        assert.equal (host.polls ().length, 2);
+        assertTableClean (host);
+    } finally {
+        await host.close ();
+    }
 });

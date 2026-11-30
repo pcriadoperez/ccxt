@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LiveHub, selectCandles, timeframeMs, LIVE_CHART_LATEST, type LiveOptions, type LiveBackend } from '../../ts/live/hub.js';
+import { LiveHub, selectCandles, selectTrades, timeframeMs, LIVE_CHART_LATEST, LIVE_TRADES_MAX, LIVE_TRADES_REST_LIMIT, LIVE_FUNDING_POLL_MS, type LiveOptions, type LiveBackend } from '../../ts/live/hub.js';
+import { tapeTrades } from '../../ts/tools/ui.js';
 import { ToolError } from '../../ts/errors.js';
-import { FakeWs, FakeRest, wsControl, candle, candles, until, bookOf, NetworkError, NotSupported, BadRequest, BadSymbol, MINUTE, T0, type WsControl } from '../helpers/fake-live.js';
+import { FakeWs, FakeRest, wsControl, candle, candles, trade, trades, until, bookOf, NetworkError, NotSupported, BadRequest, BadSymbol, MINUTE, T0, type WsControl } from '../helpers/fake-live.js';
 
 // The shared market-data hub (ts/live/hub.ts) against a fake ccxt.pro exchange: no network.
 
@@ -611,5 +612,114 @@ test ('live hub: prediction-class requests get their own instance and streams', 
     assert.deepEqual (opened, [ { 'exchangeId': 'fakex', 'prediction': false }, { 'exchangeId': 'fakex', 'prediction': true } ]);
     assert.equal (hub.stats ().streams, 2);
     assert.equal (hub.stats ().instances, 2);
+    await hub.close ();
+});
+
+// ---- trades (show_table data "trades") and funding (data "funding_rates") ----
+
+const tape = (extra: Record<string, any> = {}) => ({ 'view': 'trades' as const, 'exchangeId': 'fakex', 'symbol': 'BTC/USDT', ...extra });
+const funding = (symbols: string[]) => ({ 'view': 'funding' as const, 'exchangeId': 'fakex', symbols });
+
+test ('live hub: trade selection — from since on, newest first; the latest window when since is missing or too far back; a gap is not an answer', () => {
+    const rows = tapeTrades (trades (0, 9), 1000);
+    const from7 = selectTrades (rows, trade (7).timestamp);
+    assert.deepEqual (from7?.trades.map ((row) => row.id), [ 't9', 't8', 't7' ], 'the trades at since come again: the view drops those it has');
+    assert.equal (from7?.replace, false);
+    assert.deepEqual (selectTrades (rows, undefined), { 'trades': rows, 'replace': true });
+    assert.equal (selectTrades (rows.slice (0, 5), trade (2).timestamp), undefined, 'the rows start after since');
+    assert.equal (selectTrades ([], trade (2).timestamp), undefined);
+    const many = tapeTrades (trades (0, 299), 1000);
+    const caught = selectTrades (many, trade (0).timestamp);
+    assert.equal (caught?.replace, true, 'more new trades than one update carries');
+    assert.equal (caught?.trades.length, LIVE_TRADES_MAX);
+    assert.equal (caught?.trades[0].id, 't299');
+});
+
+test ('live hub: trades — REST while the stream opens and while it does not reach back to since, then the stream; one REST argument set', async () => {
+    const { hub, rest, ws } = setup ();
+    ws.data.set ('trades|BTC/USDT', trades (295, 305));
+    rest.tradeRows = trades (0, 299);
+    // the view rendered up to trade 290: the stream (from 295) cannot continue that tape
+    const first = await hub.serve (tape ({ 'since': trade (290).timestamp }), rest);
+    assert.equal (first.source, 'rest');
+    assert.equal (first.trades?.replace, false);
+    assert.deepEqual (first.trades?.trades.map ((row) => row.id), trades (290, 299).reverse ().map ((row) => row.id));
+    await until (() => hub.stats ().polls.rest >= 1 && ws.watchCalls > 0);
+    let served: any;
+    const started = Date.now ();
+    do {
+        served = await hub.serve (tape ({ 'since': trade (290).timestamp }), rest);
+        await new Promise ((resolve) => setTimeout (resolve, 5));
+    } while (Date.now () - started < 300);
+    assert.equal (served.source, 'rest', 'still a gap: the stream starts at 295');
+    assert.ok ((hub.stats ().fallbacks.uncovered ?? 0) >= 1);
+    // once the view holds trade 299 the stream continues the tape, and REST is not called
+    const restCalls = rest.restCalls ();
+    const live = await servedFromStream (hub, tape ({ 'since': trade (299).timestamp }), rest);
+    assert.deepEqual (live.trades.trades.map ((row: any) => row.id), [ 't305', 't304', 't303', 't302', 't301', 't300', 't299' ]);
+    assert.equal (live.trades.replace, false);
+    assert.equal (live.nextPollMs, 2000, 'stream cadence');
+    assert.equal (rest.restCalls (), restCalls);
+    // every REST fallback asked for the same thing, whatever since the view sent
+    const argumentSets = new Set (rest.calls.filter ((call) => call.method === 'fetchTrades').map ((call) => JSON.stringify (call.args)));
+    assert.deepEqual ([ ...argumentSets ], [ JSON.stringify ([ 'BTC/USDT', undefined, LIVE_TRADES_REST_LIMIT ]) ]);
+    await hub.close ();
+});
+
+test ('live hub: trades — no since is the latest window; a gap REST cannot fill is the latest window too; an empty answer never wipes the tape', async () => {
+    const { hub, rest } = setup ({ 'enabled': false });
+    rest.tradeRows = trades (0, 299);
+    const latest = await hub.serve (tape (), rest);
+    assert.equal (latest.trades?.replace, true);
+    assert.equal (latest.trades?.trades.length, LIVE_TRADES_REST_LIMIT);
+    assert.equal (latest.trades?.trades[0].id, 't299');
+    const behind = await hub.serve (tape ({ 'since': trade (10).timestamp }), rest);
+    assert.equal (behind.trades?.replace, true, 'REST holds the latest 100 only');
+    rest.tradeRows = [];
+    const empty = await hub.serve (tape ({ 'since': trade (10).timestamp }), rest);
+    assert.deepEqual (empty.trades, { 'trades': [], 'replace': false });
+    assert.equal (hub.stats ().streams, 0, 'streaming off: nothing opened');
+    await hub.close ();
+});
+
+test ('live hub: trades streams count against the per-client quota like any stream, and close on idle with unWatchTrades', async () => {
+    const { hub, rest, ws, clock } = setup ({ 'maxStreamsPerClient': 1, 'idleMs': 60000 });
+    ws.data.set ('trades|BTC/USDT', trades (290, 299));
+    ws.data.set ('ticker|ETH/USDT', { 'symbol': 'ETH/USDT', 'last': 1 });
+    await servedFromStream (hub, tape ({ 'since': trade (299).timestamp, 'client': 'a' }), rest);
+    const over = await hub.serve ({ 'view': 'tickers', 'exchangeId': 'fakex', 'symbols': [ 'ETH/USDT' ], 'client': 'a' }, rest);
+    assert.equal (over.source, 'rest');
+    assert.equal (hub.stats ().streams, 1, 'the client holds one stream at most');
+    assert.equal (hub.stats ().fallbacks.quota, 1);
+    // another client's ticker stream keeps the instance open: the trades stream is unwatched alone
+    await servedFromStream (hub, { 'view': 'tickers', 'exchangeId': 'fakex', 'symbols': [ 'ETH/USDT' ], 'client': 'b' }, rest);
+    clock.now += 40000;
+    await hub.serve ({ 'view': 'tickers', 'exchangeId': 'fakex', 'symbols': [ 'ETH/USDT' ], 'client': 'b' }, rest);
+    clock.now += 30000;
+    assert.equal (hub.sweep (), 1);
+    assert.deepEqual (ws.unwatched, [ 'trades|BTC/USDT' ]);
+    assert.equal (ws.instances[0].closed, false);
+    await hub.close ();
+});
+
+test ('live hub: funding is served from REST only, the same read as the render, every ' + LIVE_FUNDING_POLL_MS + ' ms', async () => {
+    const { hub, rest, ws } = setup ();
+    const served = await hub.serve (funding ([ 'ETH/USDT', 'BTC/USDT', 'BTC/USDT' ]), rest);
+    assert.equal (served.source, 'rest');
+    assert.equal (served.nextPollMs, LIVE_FUNDING_POLL_MS);
+    assert.deepEqual (served.funding?.map ((record: any) => record.symbol), [ 'ETH/USDT', 'BTC/USDT' ]);
+    assert.ok (served.funding?.every ((record: any) => Number (record.annualizedRate.toFixed (6)) === 0.1095), 'show_table\'s funding extras');
+    assert.deepEqual (rest.calls.at (-1), { 'method': 'fetchFundingRates', 'args': [ [ 'ETH/USDT', 'BTC/USDT' ] ] });
+    assert.equal (ws.instances.length, 0, 'no stream, no WebSocket instance');
+    // per symbol where the exchange has no bulk read; an exchange with neither is NOT_SUPPORTED
+    rest.has = { 'fetchFundingRate': true };
+    const single = await hub.serve (funding ([ 'BTC/USDT' ]), rest);
+    assert.equal (single.funding?.length, 1);
+    assert.equal (rest.calls.at (-1)?.method, 'fetchFundingRate');
+    rest.has = {};
+    await assert.rejects (hub.serve (funding ([ 'BTC/USDT' ]), rest), (error: any) => error instanceof ToolError && error.code === 'NOT_SUPPORTED');
+    rest.has = { 'fetchFundingRates': true };
+    rest.fail = () => new NetworkError ('down');
+    await assert.rejects (hub.serve (funding ([ 'BTC/USDT' ]), rest), (error: any) => error.code === 'LIVE_UNAVAILABLE');
     await hub.close ();
 });

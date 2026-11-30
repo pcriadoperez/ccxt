@@ -1,7 +1,7 @@
 import { createSharedState, type SharedState } from '../../ts/factory.js';
 import type { ResolvedConfig } from '../../ts/types.js';
 import type { HostedConfig } from './config.js';
-import { HostedExchanges, ohlcvTtlMs, ORDERBOOK_TTL_MS, TICKER_TTL_MS } from './guard/exchanges.js';
+import { HostedExchanges, ohlcvTtlMs, ORDERBOOK_TTL_MS, TICKER_TTL_MS, TRADES_TTL_MS, FUNDING_TTL_MS } from './guard/exchanges.js';
 import { LiveHub } from '../../ts/live/hub.js';
 import { currentCallScope, summariseCache } from './scope.js';
 import { UpstreamGuard } from './guard/upstream.js';
@@ -114,6 +114,12 @@ export function createLiveHub (config: HostedConfig, exchanges: HostedExchanges,
         'restPollMs': (view, _exchangeId, timeframe, rest) => {
             if (view === 'chart') {
                 return ohlcvTtlMs (rest, String (timeframe));
+            }
+            if (view === 'trades') {
+                return TRADES_TTL_MS;
+            }
+            if (view === 'funding') {
+                return FUNDING_TTL_MS; // the hub polls funding at 30 s anyway
             }
             return (view === 'orderbook') ? ORDERBOOK_TTL_MS : TICKER_TTL_MS;
         },

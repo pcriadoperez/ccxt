@@ -49,12 +49,12 @@ interface Venue {
 // Short TTLs (1-2 s) still collapse a burst of identical calls (a popular ticker asked by
 // many users at once) into one upstream request
 export const TICKER_TTL_MS = 2000;
-const TRADES_TTL_MS = 2000;
+export const TRADES_TTL_MS = 2000;
 export const ORDERBOOK_TTL_MS = 1000;
 const OHLCV_MIN_TTL_MS = 2000;
 const OHLCV_MAX_TTL_MS = 60000;
 // show_table's reads: funding and open interest move slowly, and their history slower still
-const FUNDING_TTL_MS = 10000;
+export const FUNDING_TTL_MS = 10000;
 const OPEN_INTEREST_TTL_MS = 5000;
 const HISTORY_TTL_MS = 60000;
 const TIMEFRAME_SHAPE = /^[0-9]{1,4}[smhdwMy]$/;

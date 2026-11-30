@@ -53,7 +53,7 @@ test ('live_update: listed with app-only visibility, read-only annotations and a
     assert.deepEqual (Object.keys (tool.inputSchema.properties).sort (), [ 'depth', 'exchange', 'marketType', 'prediction', 'since', 'symbol', 'symbols', 'timeframe', 'view' ]);
     assert.deepEqual (tool.inputSchema.required, [ 'view', 'exchange' ]);
     // the views that poll it may call tools themselves in ChatGPT
-    for (const name of [ 'show_chart', 'show_orderbook', 'show_tickers' ]) {
+    for (const name of [ 'show_chart', 'show_orderbook', 'show_tickers', 'show_table' ]) {
         assert.equal ((tools.find ((entry: any) => entry.name === name) as any)._meta['openai/widgetAccessible'], true, name);
     }
     await ctx.live.close ();
@@ -115,6 +115,9 @@ test ('live_update errors use the usual envelope', async () => {
     assert.equal (await code ({ 'view': 'tickers', 'exchange': 'fakex' }), 'BAD_REQUEST');
     assert.equal (await code ({ 'view': 'tickers', 'exchange': 'fakex', 'symbols': [ 'NOPE/USDT' ] }), 'BAD_SYMBOL');
     assert.equal (await code ({ 'view': 'chart', 'exchange': 'nosuch', 'symbol': 'BTC/USDT' }), 'UNKNOWN_EXCHANGE');
+    assert.equal (await code ({ 'view': 'trades', 'exchange': 'fakex' }), 'BAD_REQUEST');
+    assert.equal (await code ({ 'view': 'trades', 'exchange': 'fakex', 'symbol': 'NOPE/USDT' }), 'BAD_SYMBOL');
+    assert.equal (await code ({ 'view': 'funding', 'exchange': 'fakex' }), 'BAD_REQUEST');
     // schema limits
     const tooMany: any = await live (client, { 'view': 'tickers', 'exchange': 'fakex', 'symbols': Array.from ({ 'length': 21 }, (_, i) => 'S' + i + '/USDT') });
     assert.equal (tooMany.isError, true);
@@ -180,4 +183,52 @@ test ('live_update: a view of a prediction market polls the prediction class (no
         await ctx.live.close ();
         await client.close ();
     }
+});
+
+// show_table's live views: recent trades and current funding rates
+const SWAP_MARKET = { 'symbol': 'BTC/USDT:USDT', 'id': 'BTCUSDT_PERP', 'type': 'swap', 'base': 'BTC', 'quote': 'USDT', 'settle': 'USDT', 'contract': true, 'linear': true, 'contractSize': 1 };
+
+class TapeExchange extends FakeExchange {
+    markets: Record<string, any> = { 'BTC/USDT': { 'symbol': 'BTC/USDT', 'id': 'BTCUSDT', 'type': 'spot', 'base': 'BTC', 'quote': 'USDT' }, 'BTC/USDT:USDT': SWAP_MARKET, 'ETH/USDT:USDT': { ...SWAP_MARKET, 'symbol': 'ETH/USDT:USDT', 'id': 'ETHUSDT_PERP', 'base': 'ETH' } };
+
+    async fetchTrades (symbol: string, _since?: number, limit = 50): Promise<any> {
+        // oldest first, as exchanges answer
+        return Array.from ({ 'length': Math.min (limit, 120) }, (_, i) => ({ 'id': 't' + i, symbol, 'side': (i % 2) ? 'sell' : 'buy', 'price': 50000 + i, 'amount': 0.01, 'cost': (50000 + i) * 0.01, 'timestamp': 1700000000000 + i * 1000, 'info': { 'raw': true } }));
+    }
+}
+
+test ('live_update trades: the latest window without since, the trades from since on with it, one argument set upstream', async () => {
+    const { client, ctx } = await connect ({}, { ...fakePoolsDeps, 'exchangeClass': () => TapeExchange });
+    const first: any = await live (client, { 'view': 'trades', 'exchange': 'fakex', 'symbol': 'BTC/USDT' });
+    assert.equal (first.isError, undefined);
+    const content = first.structuredContent;
+    assert.equal (content.view, 'trades');
+    assert.equal (content.source, 'rest');
+    assert.equal (content.trades.symbol, 'BTC/USDT');
+    assert.equal (content.trades.replace, true);
+    assert.equal (content.trades.trades.length, 100, 'the REST fallback asks for 100');
+    assert.deepEqual (content.trades.trades[0], { 'id': 't99', 'timestamp': 1700000099000, 'side': 'sell', 'price': 50099, 'amount': 0.01, 'cost': 500.99 });
+    assert.ok (!JSON.stringify (content).includes ('raw'));
+    assert.match (first.content[0].text, /^live_update trades fakex: 100 trades \(latest\) from rest/);
+    const next: any = await live (client, { 'view': 'trades', 'exchange': 'fakex', 'symbol': 'BTC/USDT', 'since': 1700000097000 });
+    assert.equal (next.structuredContent.trades.replace, false);
+    assert.deepEqual (next.structuredContent.trades.trades.map ((row: any) => row.id), [ 't99', 't98', 't97' ]);
+    await ctx.live.close ();
+    await client.close ();
+});
+
+test ('live_update funding: show_table\'s funding table for the polled symbols, REST only, every 30 s', async () => {
+    const { client, ctx } = await connect ({}, { ...fakePoolsDeps, 'exchangeClass': () => TapeExchange });
+    const result: any = await live (client, { 'view': 'funding', 'exchange': 'fakex', 'symbols': [ 'BTC/USDT:USDT', 'NOPE/USDT:USDT', 'ETH/USDT:USDT' ] });
+    assert.equal (result.isError, undefined);
+    const content = result.structuredContent;
+    assert.equal (content.source, 'rest');
+    assert.equal (content.nextPollMs, 30000);
+    assert.deepEqual (content.funding.columns.map ((column: any) => column.key), [ 'symbol', 'fundingRate', 'annualizedRate', 'interval', 'markPrice', 'indexPrice' ]);
+    assert.deepEqual (content.funding.rows.map ((row: any) => row[0]), [ 'BTC/USDT:USDT', 'ETH/USDT:USDT' ], 'an unknown symbol is not polled');
+    assert.equal (Number (content.funding.rows[0][2].toFixed (6)), 0.1095, 'annualised from the 8h interval');
+    assert.equal (ctx.live.stats ().streams, 0, 'funding opens no stream');
+    assert.match (result.content[0].text, /2 funding rates from rest, next in 30000 ms/);
+    await ctx.live.close ();
+    await client.close ();
 });
