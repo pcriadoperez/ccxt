@@ -17,7 +17,10 @@ const MARKET_TOOLS = [
     // and the views' app-only refresh tool
     'live_update',
 ];
-const READ_TOOLS = [ 'list_accounts', 'get_balance', 'get_orders', 'get_my_trades', 'get_positions' ];
+const READ_TOOLS = [ 'list_accounts', 'get_balance', 'get_orders', 'get_my_trades', 'get_positions',
+    // the account views: the same reads, rendered (local server only)
+    'show_balance', 'show_orders', 'show_positions',
+];
 const TRADE_TOOLS = [ 'create_order', 'edit_order', 'cancel_order', 'cancel_all_orders', 'set_leverage', 'set_margin_mode', 'call_write_method', 'execute_route' ];
 const FUNDS_TOOLS = [ 'withdraw', 'transfer', 'get_deposit_address' ];
 const IMPLICIT_WRITE_TOOLS = [ 'call_implicit_write' ];
@@ -62,10 +65,10 @@ const PREVIOUS_RELEASE_TOOLS = [
     'set_margin_mode', 'transfer', 'watch_list', 'watch_read', 'watch_subscribe', 'watch_unsubscribe', 'withdraw',
 ];
 
-test ('stdio tool list: the previous release\'s tools plus exactly the four views and their refresh tool', async () => {
+test ('stdio tool list: the previous release\'s tools plus exactly the seven views and their refresh tool', async () => {
     const { names } = await listToolNames ({});
     assert.equal (PREVIOUS_RELEASE_TOOLS.length, 34);
-    assert.deepEqual (names, [ ...PREVIOUS_RELEASE_TOOLS, 'live_update', 'show_chart', 'show_orderbook', 'show_table', 'show_tickers' ].sort ());
+    assert.deepEqual (names, [ ...PREVIOUS_RELEASE_TOOLS, 'live_update', 'show_balance', 'show_chart', 'show_orderbook', 'show_orders', 'show_positions', 'show_table', 'show_tickers' ].sort ());
 });
 
 test ('default: every tool tier is listed even with no accounts (disabled tiers error at call time)', async () => {

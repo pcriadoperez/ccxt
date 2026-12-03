@@ -10,7 +10,7 @@ export class BadSymbol extends BadRequest {}
 
 export interface WsControl {
     instances: FakeWs[];
-    // the data each channel answers with, keyed 'ohlcv|SYMBOL|TF', 'orderbook|SYMBOL', 'ticker|SYMBOL'
+    // the data each channel answers with, keyed 'ohlcv|SYMBOL|TF', 'orderbook|SYMBOL', 'ticker|SYMBOL', 'trades|SYMBOL'
     data: Map<string, any>;
     fail: ((method: string, args: any[]) => Error | undefined) | undefined;
     tickMs: number;
@@ -46,7 +46,7 @@ export class FakeWs {
         this.control = control;
         this.id = id;
         this.marketType = marketType;
-        this.has = { 'watchOHLCV': true, 'watchOrderBook': true, 'watchTicker': true, 'unWatchOHLCV': true, 'unWatchOrderBook': true, 'unWatchTicker': true, ...control.has, ...has };
+        this.has = { 'watchOHLCV': true, 'watchOrderBook': true, 'watchTicker': true, 'watchTrades': true, 'unWatchOHLCV': true, 'unWatchOrderBook': true, 'unWatchTicker': true, 'unWatchTrades': true, ...control.has, ...has };
         control.instances.push (this);
     }
 
@@ -106,6 +106,15 @@ export class FakeWs {
         return this.tick ('watchTicker', 'ticker|' + symbol, [ symbol ]);
     }
 
+    // ccxt.pro with newUpdates off: the whole trades cache, oldest first
+    watchTrades (symbol: string): Promise<any> {
+        return this.tick ('watchTrades', 'trades|' + symbol, [ symbol ]);
+    }
+
+    async unWatchTrades (symbol: string): Promise<void> {
+        this.control.unwatched.push ('trades|' + symbol);
+    }
+
     async unWatchOHLCV (symbol: string, timeframe: string): Promise<void> {
         this.control.unwatched.push ('ohlcv|' + symbol + '|' + timeframe);
     }
@@ -130,6 +139,19 @@ export function candle (index: number, close = 100 + index): number[] {
     return [ T0 + index * MINUTE, 100, Math.max (110, close), 90, close, 5 ];
 }
 
+// trade i: one second apart from T0, buys and sells in turn, oldest first as ccxt caches them
+export function trade (index: number, price = 100 + index): any {
+    return { 'id': 't' + index, 'timestamp': T0 + index * 1000, 'side': (index % 2) ? 'sell' : 'buy', price, 'amount': 1, 'cost': price, 'info': { 'raw': true } };
+}
+
+export function trades (from: number, to: number): any[] {
+    const rows: any[] = [];
+    for (let i = from; i <= to; i++) {
+        rows.push (trade (i));
+    }
+    return rows;
+}
+
 export function candles (from: number, to: number): number[][] {
     const rows: number[][] = [];
     for (let i = from; i <= to; i++) {
@@ -143,10 +165,12 @@ export class FakeRest {
     id = 'fakex';
     markets: Record<string, any> = { 'BTC/USDT': { 'symbol': 'BTC/USDT' }, 'ETH/USDT': { 'symbol': 'ETH/USDT' }, 'SOL/USDT': { 'symbol': 'SOL/USDT' } };
     timeframes = { '1m': '1m', '1h': '1h' };
-    has: Record<string, any> = { 'fetchTickers': true };
+    has: Record<string, any> = { 'fetchTickers': true, 'fetchFundingRates': true, 'fetchFundingRate': true };
     calls: { method: string, args: any[] }[] = [];
     fail: ((method: string) => Error | undefined) | undefined;
     ohlcv: number[][] = candles (0, 299);
+    tradeRows: any[] = trades (0, 299);
+    fundingRate = 0.0001;
 
     private record (method: string, args: any[]): void {
         this.calls.push ({ method, args });
@@ -175,6 +199,25 @@ export class FakeRest {
             out[symbol] = { symbol, 'last': 1, 'bid': 0.9, 'ask': 1.1, 'percentage': 2, 'baseVolume': 10, 'quoteVolume': 10, 'timestamp': 1700000000000 };
         }
         return out;
+    }
+
+    async fetchTrades (symbol: string, since?: number, limit?: number): Promise<any> {
+        this.record ('fetchTrades', [ symbol, since, limit ]);
+        return this.tradeRows.slice (-(limit ?? 50)).map ((row) => ({ ...row, symbol }));
+    }
+
+    async fetchFundingRates (symbols: string[]): Promise<any> {
+        this.record ('fetchFundingRates', [ symbols ]);
+        const out: Record<string, any> = {};
+        for (const symbol of symbols) {
+            out[symbol] = { symbol, 'fundingRate': this.fundingRate, 'interval': '8h', 'markPrice': 100, 'fundingTimestamp': 4102444800000 };
+        }
+        return out;
+    }
+
+    async fetchFundingRate (symbol: string): Promise<any> {
+        this.record ('fetchFundingRate', [ symbol ]);
+        return { symbol, 'fundingRate': this.fundingRate, 'interval': '8h' };
     }
 
     async fetchTicker (symbol: string): Promise<any> {

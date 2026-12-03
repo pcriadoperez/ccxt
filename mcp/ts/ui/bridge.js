@@ -27,8 +27,9 @@
 
     function post (message) {
         // The host's origin is unknown to a sandboxed view, so the message cannot be addressed
-        // to it. What goes out is tool-call arguments for public market data (exchange,
-        // symbol, timeframe) and nothing the server holds.
+        // to it. What goes out is tool-call arguments (exchange, symbol, timeframe; for an
+        // account view the configured account's name) and nothing the server holds — never a
+        // credential.
         window.parent.postMessage (message, '*');
     }
 

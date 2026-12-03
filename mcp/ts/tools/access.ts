@@ -40,6 +40,10 @@ export const TOOL_ACCESS: Readonly<Record<string, AccessClass>> = Object.freeze 
     'get_orders': 'account',
     'get_my_trades': 'account',
     'get_positions': 'account',
+    // the account views: the same reads as get_balance / get_orders / get_positions, rendered
+    'show_balance': 'account',
+    'show_orders': 'account',
+    'show_positions': 'account',
     'create_order': 'write',
     'edit_order': 'write',
     'cancel_order': 'write',

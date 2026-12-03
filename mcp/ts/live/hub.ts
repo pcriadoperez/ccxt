@@ -1,6 +1,6 @@
 import { ToolError, isBenignStreamClose } from '../errors.js';
 import { fetchTickerList } from '../tools/common.js';
-import { cleanCandles } from '../tools/ui.js';
+import { cleanCandles, tapeTrades, TABLE_DATASETS, TABLE_MAX_LIMIT, type TapeTrade } from '../tools/ui.js';
 
 // The market-data hub behind live views. A view on screen polls the app-only live_update
 // tool every few seconds; without the hub every poll would be a REST request to the
@@ -36,10 +36,14 @@ import { cleanCandles } from '../tools/ui.js';
 //   client can hold at most maxStreamsPerClient streams alive and open maxOpensPerClientPerMinute;
 //   past that its polls are answered from existing streams or REST and renew nothing.
 // - Never fatal: nothing here makes a server unready, and close () stops everything.
+// - Funding rates have no stream: show_table's funding view is answered from REST (the
+//   deployment's guarded path) with the same call as the render, at the slowest cadence a view
+//   keeps (LIVE_MAX_POLL_MS). Funding moves slowly; on the hosted server every viewer of the
+//   same symbols shares one cache entry.
 
-export type LiveView = 'chart' | 'orderbook' | 'tickers';
+export type LiveView = 'chart' | 'orderbook' | 'tickers' | 'trades' | 'funding';
 export type LiveSource = 'stream' | 'cache' | 'rest';
-export type LiveChannel = 'ohlcv' | 'orderbook' | 'ticker';
+export type LiveChannel = 'ohlcv' | 'orderbook' | 'ticker' | 'trades';
 export type LiveLogLevel = 'debug' | 'info' | 'warn' | 'error';
 
 export const LIVE_CHART_MAX_UPDATE = 50; // candles returned for an incremental update
@@ -50,6 +54,13 @@ export const LIVE_CHART_LATEST = 200; // candles returned when since is missing 
 export const LIVE_BOOK_REST_LIMIT = 100;
 export const LIVE_MIN_POLL_MS = 1000;
 export const LIVE_MAX_POLL_MS = 30000;
+// a trade tape: at most this many trades per update (the view keeps no more rows than that)
+export const LIVE_TRADES_MAX = 200;
+// what a trades REST fallback asks for, whatever the view's since: one argument set per
+// symbol, so every viewer shares one cache entry on the hosted server
+export const LIVE_TRADES_REST_LIMIT = 100;
+// the funding view's cadence: REST only, as slow as a view polls
+export const LIVE_FUNDING_POLL_MS = LIVE_MAX_POLL_MS;
 
 export interface LiveOptions {
     enabled: boolean; // false: never open a stream, every poll is served from REST
@@ -123,7 +134,7 @@ export interface LiveRequest {
     symbol?: string;
     symbols?: string[];
     timeframe?: string;
-    since?: number;
+    since?: number; // chart: the view's last candle; trades: its newest trade
     depth?: number;
 }
 
@@ -135,6 +146,9 @@ export interface LiveServed {
     candles?: number[][];
     book?: { bids: any[][], asks: any[][], timestamp: number | undefined, symbol: string };
     tickers?: Record<string, any>;
+    // replace: the trades are the latest window, not the continuation of the view's tape
+    trades?: { trades: TapeTrade[], replace: boolean };
+    funding?: any[]; // ccxt funding-rate structures (show_table's funding_rates records)
 }
 
 type FallbackReason = 'off' | 'opening' | 'cap' | 'disabled' | 'unsupported' | 'banned' | 'inactive' | 'quota' | 'refused' | 'stale' | 'uncovered' | 'shallow' | 'nows' | 'closed';
@@ -196,8 +210,8 @@ export interface LiveStats {
     disabledExchanges: string[];
 }
 
-const WATCH_METHODS: Record<LiveChannel, string> = { 'ohlcv': 'watchOHLCV', 'orderbook': 'watchOrderBook', 'ticker': 'watchTicker' };
-const UNWATCH_METHODS: Record<LiveChannel, string> = { 'ohlcv': 'unWatchOHLCV', 'orderbook': 'unWatchOrderBook', 'ticker': 'unWatchTicker' };
+const WATCH_METHODS: Record<LiveChannel, string> = { 'ohlcv': 'watchOHLCV', 'orderbook': 'watchOrderBook', 'ticker': 'watchTicker', 'trades': 'watchTrades' };
+const UNWATCH_METHODS: Record<LiveChannel, string> = { 'ohlcv': 'unWatchOHLCV', 'orderbook': 'unWatchOrderBook', 'ticker': 'unWatchTicker', 'trades': 'unWatchTrades' };
 
 // errors that say "this exchange will not stream this way". They are not WebSocket failures.
 // The channel ones (coinbase streams 5m candles only, a channel that wants credentials) put
@@ -252,6 +266,25 @@ export function selectCandles (rows: number[][], since: number | undefined, fram
         return latest ();
     }
     return fresh;
+}
+
+// The trades a tape holding everything up to `since` (the time of its newest trade) needs:
+// every trade from `since` on, newest first — the ones AT since again, since several trades
+// share a millisecond (the view drops those it already holds). `replace` marks the latest
+// window instead of a continuation: no since, or more new trades than one update carries.
+// undefined when `rows` (newest first) cannot answer: they start after since, a gap
+export function selectTrades (rows: TapeTrade[], since: number | undefined): { trades: TapeTrade[], replace: boolean } | undefined {
+    if (since === undefined) {
+        return { 'trades': rows.slice (0, LIVE_TRADES_MAX), 'replace': true };
+    }
+    if (rows.length === 0 || rows[rows.length - 1].timestamp > since) {
+        return undefined;
+    }
+    const fresh = rows.filter ((trade) => trade.timestamp >= since);
+    if (fresh.length > LIVE_TRADES_MAX) {
+        return { 'trades': rows.slice (0, LIVE_TRADES_MAX), 'replace': true };
+    }
+    return { 'trades': fresh, 'replace': false };
 }
 
 export function sinceTooOld (since: number, frameMs: number | undefined, now: number): boolean {
@@ -326,6 +359,12 @@ export class LiveHub {
             }
             if (scoped.view === 'orderbook') {
                 return await this.serveBook (scoped, rest);
+            }
+            if (scoped.view === 'trades') {
+                return await this.serveTrades (scoped, rest);
+            }
+            if (scoped.view === 'funding') {
+                return await this.serveFunding (scoped, rest);
             }
             return await this.serveTickers (scoped, rest);
         } catch (error: any) {
@@ -470,6 +509,51 @@ export class LiveHub {
         if (failure !== undefined) {
             served.nextPollMs = clamp (served.nextPollMs * 2, LIVE_MIN_POLL_MS, LIVE_MAX_POLL_MS);
         }
+        return served;
+    }
+
+    // A trade tape: one watchTrades stream per symbol (its cache holds the latest trades, up to
+    // ccxt's tradesLimit), else REST. A stream that does not reach back to the view's newest
+    // trade (just opened, or the view fell more than its cache behind) cannot continue the tape
+    // without a hole: REST answers that poll, and the stream the next ones
+    private async serveTrades (request: LiveRequest, rest: any): Promise<LiveServed> {
+        const symbol = String (request.symbol);
+        const lease = this.lease (request, 'trades', symbol, undefined, rest);
+        if (lease.stream !== undefined) {
+            const selected = selectTrades (tapeTrades (lease.stream.data, Number.MAX_SAFE_INTEGER), request.since);
+            if (selected !== undefined) {
+                return this.served ('stream', lease.stream.updatedAt ?? this.now (), request, undefined, rest, false, { 'trades': selected });
+            }
+            this.countFallback ('uncovered');
+        }
+        // REST answers a gap it cannot fill either with the latest window; an empty answer
+        // leaves the tape as it is (it never wipes what the view shows)
+        const pick = (data: any) => {
+            const tape = tapeTrades (data, Number.MAX_SAFE_INTEGER);
+            if (tape.length === 0) {
+                return { 'trades': [], 'replace': request.since === undefined };
+            }
+            return selectTrades (tape, request.since) ?? { 'trades': tape.slice (0, LIVE_TRADES_MAX), 'replace': true };
+        };
+        const rows = await this.rest<any[]> (() => rest.fetchTrades (symbol, undefined, LIVE_TRADES_REST_LIMIT), lease, request.exchangeId);
+        if (rows === undefined) {
+            return this.servedStale (lease, request, undefined, rest, (data) => ({ 'trades': pick (data) }));
+        }
+        return this.served (this.restSource (), this.now (), request, undefined, rest, lease.atCap, { 'trades': pick (rows) });
+    }
+
+    // Funding rates: REST only (ccxt streams them on few venues, and they move slowly), the
+    // same read as show_table's funding_rates for the symbols the view shows, polled at the
+    // slowest cadence a view keeps
+    private async serveFunding (request: LiveRequest, rest: any): Promise<LiveServed> {
+        let funding: any[];
+        try {
+            funding = await TABLE_DATASETS.funding_rates.fetch (rest, { 'symbols': [ ...new Set (request.symbols ?? []) ], 'timeframe': '1h', 'since': undefined, 'limit': TABLE_MAX_LIMIT, 'params': {} });
+        } catch (error) {
+            throw liveError (error, request.exchangeId);
+        }
+        const served = this.served (this.restSource (), this.now (), request, undefined, rest, false, { funding });
+        served.nextPollMs = LIVE_FUNDING_POLL_MS;
         return served;
     }
 

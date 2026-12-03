@@ -6,12 +6,14 @@ import { ToolError } from '../errors.js';
 import { redact } from '../redact.js';
 import { redactDeep } from '../ui.js';
 import { run, badTimeframe, hasOwn, ArgError, exchangeParam, symbolParam, marketTypeParam, predictionParam, MAX_CODE_LENGTH, type ToolResult } from './common.js';
+import { viewTrades, buildTable, TABLE_DATASETS, TABLE_MAX_LIMIT } from './ui.js';
 import type { LiveServed, LiveView } from '../live/hub.js';
 
-// live_update: the app-only refresh tool of the three views. A view on screen calls it every
+// live_update: the app-only refresh tool of the views. A view on screen calls it every
 // nextPollMs through the host's proxied tools/call (MCP Apps app.callServerTool, or
 // window.openai.callTool in ChatGPT); it is answered by the shared market-data hub
-// (../live/hub.ts) from one ccxt.pro stream per market, or from REST when no stream can serve.
+// (../live/hub.ts) from one ccxt.pro stream per market, or from REST when no stream can serve
+// (funding rates: always REST, slowly). trades and funding are show_table's live views.
 //
 // It is hidden from the model where the host supports that (_meta.ui.visibility ["app"]; ChatGPT:
 // openai/visibility "private") and stays callable from a view (openai/widgetAccessible). It is
@@ -20,14 +22,14 @@ import type { LiveServed, LiveView } from '../live/hub.js';
 // The result's text is one short line; the data is in structuredContent.
 
 export const LIVE_TOOL = 'live_update';
-export const LIVE_VIEWS = [ 'chart', 'orderbook', 'tickers' ] as const;
+export const LIVE_VIEWS = [ 'chart', 'orderbook', 'tickers', 'trades', 'funding' ] as const;
 export const LIVE_MAX_SYMBOLS = 20;
 export const LIVE_MAX_DEPTH = 100;
 export const LIVE_DEFAULT_DEPTH = 50;
 export const LIVE_DEFAULT_TIMEFRAME = '1h';
 
 // the tools whose views call live_update; they carry openai/widgetAccessible too (./ui.ts)
-export const LIVE_VIEW_TOOLS: readonly string[] = [ 'show_chart', 'show_orderbook', 'show_tickers' ];
+export const LIVE_VIEW_TOOLS: readonly string[] = [ 'show_chart', 'show_orderbook', 'show_tickers', 'show_table' ];
 
 // hidden from the model (MCP Apps; ChatGPT's own key), callable from a view (ChatGPT). No
 // ui.resourceUri / openai/outputTemplate: a data tool with a template re-renders the iframe
@@ -45,10 +47,10 @@ const nullableNumber = z.number ().nullable ();
 export const LIVE_INPUT = z.object ({
     'view': z.enum (LIVE_VIEWS),
     'exchange': exchangeParam,
-    'symbol': symbolParam ('chart, orderbook').optional (),
-    'symbols': z.array (symbolParam ('symbol')).min (1).max (LIVE_MAX_SYMBOLS).optional ().describe ('tickers'),
+    'symbol': symbolParam ('chart, orderbook, trades').optional (),
+    'symbols': z.array (symbolParam ('symbol')).min (1).max (LIVE_MAX_SYMBOLS).optional ().describe ('tickers, funding'),
     'timeframe': z.string ().min (1).max (MAX_CODE_LENGTH).optional ().describe ('chart, default "' + LIVE_DEFAULT_TIMEFRAME + '"'),
-    'since': z.number ().int ().min (0).optional ().describe ('chart: ms timestamp of the last candle the view holds'),
+    'since': z.number ().int ().min (0).optional ().describe ('ms timestamp of the last candle (chart) or newest trade (trades) the view holds'),
     'depth': z.number ().int ().min (1).max (LIVE_MAX_DEPTH).optional ().describe ('orderbook levels per side, default ' + LIVE_DEFAULT_DEPTH),
     'marketType': marketTypeParam,
     // the render call's prediction flag: the same exchange id names a different class (and
@@ -76,10 +78,31 @@ export const LIVE_OUTPUT = z.object ({
         'quoteVolume': nullableNumber,
         'timestamp': nullableNumber,
     })).optional (),
+    // replace: the latest window, which takes the place of the view's tape; otherwise the
+    // trades from since on, newest first, to merge
+    'trades': z.object ({
+        'symbol': z.string (),
+        'replace': z.boolean (),
+        'trades': z.array (z.object ({
+            'id': z.string ().nullable (),
+            'timestamp': z.number (),
+            'side': z.enum ([ 'buy', 'sell' ]).nullable (),
+            'price': z.number (),
+            'amount': z.number (),
+            'cost': nullableNumber,
+        })),
+    }).optional (),
+    // show_table's funding_rates table for the polled symbols, as the render builds it (the
+    // kind is show_table's TABLE_COLUMN_KINDS; a plain string here, since ./ui.ts imports
+    // this module and its constants do not exist yet when this schema is built)
+    'funding': z.object ({
+        'columns': z.array (z.object ({ 'key': z.string (), 'label': z.string (), 'kind': z.string () })),
+        'rows': z.array (z.array (z.union ([ z.number (), z.string (), z.null () ]))),
+    }).optional (),
 });
 
-// names only the views, which every profile that lists this tool lists too (./profile.ts)
-const DESCRIPTION = 'App-only: the show_chart, show_orderbook and show_tickers views call this to refresh themselves. Not meant to be called by the model.';
+// names no single tool: a profile may list some of the views and not the others (./profile.ts)
+const DESCRIPTION = 'App-only: the show_* views call this to refresh themselves. Not meant to be called by the model.';
 
 function finite (value: any): value is number {
     return typeof value === 'number' && Number.isFinite (value);
@@ -123,6 +146,10 @@ function oneLine (view: LiveView, exchangeId: string, served: LiveServed): strin
         detail = (served.candles?.length ?? 0) + ' candles';
     } else if (view === 'orderbook') {
         detail = (served.book?.bids.length ?? 0) + '/' + (served.book?.asks.length ?? 0) + ' levels';
+    } else if (view === 'trades') {
+        detail = (served.trades?.trades.length ?? 0) + ' trades' + (served.trades?.replace ? ' (latest)' : '');
+    } else if (view === 'funding') {
+        detail = (served.funding?.length ?? 0) + ' funding rates';
     } else {
         detail = Object.keys (served.tickers ?? {}).length + ' tickers';
     }
@@ -147,6 +174,15 @@ export function shapeLive (view: LiveView, exchangeId: string, served: LiveServe
             'timeframe': request.timeframe,
             'candles': (served.candles ?? []).map ((c) => [ c[0], round (c[1], PRICE_DIGITS), round (c[2], PRICE_DIGITS), round (c[3], PRICE_DIGITS), round (c[4], PRICE_DIGITS), round (c[5], VOLUME_DIGITS) ]),
         };
+    } else if (view === 'trades') {
+        out['trades'] = {
+            'symbol': request.symbol,
+            'replace': served.trades?.replace === true,
+            'trades': viewTrades (served.trades?.trades ?? []),
+        };
+    } else if (view === 'funding') {
+        const table = buildTable (TABLE_DATASETS.funding_rates, served.funding ?? [], TABLE_MAX_LIMIT);
+        out['funding'] = { 'columns': table.columns.map ((column) => ({ 'key': column.key, 'label': column.label, 'kind': column.kind })), 'rows': table.rows };
     } else if (view === 'orderbook') {
         const book = served.book;
         out['orderbook'] = {
@@ -185,10 +221,11 @@ export function registerLiveTool (server: McpServer, ctx: ServerContext): void {
         let result: ToolResult | undefined;
         const failure = await run ({ 'tool': LIVE_TOOL, 'exchange': args.exchange }, async () => {
             const prediction = args.prediction === true;
-            const exchange = await ctx.pools.getPublic (args.exchange, args.marketType, prediction);
+            const marketType = args.marketType;
+            const exchange = await ctx.pools.getPublic (args.exchange, marketType, prediction);
             const exchangeId = String (exchange.id);
             const view = args.view as LiveView;
-            const request: any = { view, exchangeId, 'marketType': args.marketType, prediction };
+            const request: any = { view, exchangeId, marketType, prediction };
             if (view === 'chart') {
                 request.symbol = requireSymbol (exchange, args.symbol, view);
                 request.timeframe = args.timeframe ?? LIVE_DEFAULT_TIMEFRAME;
@@ -200,6 +237,19 @@ export function registerLiveTool (server: McpServer, ctx: ServerContext): void {
             } else if (view === 'orderbook') {
                 request.symbol = requireSymbol (exchange, args.symbol, view);
                 request.depth = args.depth ?? LIVE_DEFAULT_DEPTH;
+            } else if (view === 'trades') {
+                request.symbol = requireSymbol (exchange, args.symbol, view);
+                request.since = args.since;
+            } else if (view === 'funding') {
+                // the symbols on the board that the exchange has, as for tickers
+                if (args.symbols === undefined) {
+                    throw new ArgError ('the funding view needs "symbols"');
+                }
+                const known = [ ...new Set (args.symbols) ].filter ((symbol) => hasOwn (exchange.markets, symbol));
+                if (known.length === 0) {
+                    requireSymbol (exchange, args.symbols[0], view);
+                }
+                request.symbols = known;
             } else {
                 if (args.symbols === undefined) {
                     throw new ArgError ('the tickers view needs "symbols"');

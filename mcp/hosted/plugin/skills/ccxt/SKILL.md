@@ -19,7 +19,7 @@ The CCXT connector reads **public** market data from a curated set of major exch
   - `show_chart` for candles, OHLCV, price history or how a market has moved (candles + volume);
   - `show_orderbook` for the order book, depth, spread or liquidity;
   - `show_tickers` for prices, 24h change or volume of one or several symbols on one exchange;
-  - `show_table` for recent trades, funding rates or open interest (`data`: `trades`, `funding_rates`, `funding_rate_history`, `open_interest`, `open_interest_history`). Funding and open interest need perpetual symbols such as `BTC/USDT:USDT`. A field the exchange does not report is missing, not zero.
+  - `show_table` for recent trades, funding rates or open interest (`data`: `trades`, `funding_rates`, `funding_rate_history`, `open_interest`, `open_interest_history`). Funding and open interest need perpetual symbols such as `BTC/USDT:USDT`. A trades table updates itself with new trades and its summary gives the buy/sell split, VWAP and last trade; funding rates are fractions per interval (the annualised rate is there only when the exchange reports the interval), and a field the exchange does not report is missing, not zero.
 - Skip the view only when the user asks for the raw rows (CSV, JSON, a file, data for a backtest), says they do not want a chart, or you only need the numbers for a calculation.
 - Views render only in hosts that support MCP Apps (for example Claude and ChatGPT on the web, desktop and mobile). Terminal hosts show the text summary instead. The result's `meta.ui` says what happened:
   - `displayed`: the user sees the view, so comment on it rather than repeating every number;

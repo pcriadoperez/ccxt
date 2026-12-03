@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { cleanCandles, summarizeCandles, summarizeBook, amountUnitOf, tickerRow, CHART_OUTPUT, ORDERBOOK_OUTPUT, TICKERS_OUTPUT, TABLE_OUTPUT, TABLE_DATASETS, buildTable, summarizeTable } from '../../ts/tools/ui.js';
+import { cleanCandles, summarizeCandles, summarizeBook, amountUnitOf, tickerRow, CHART_OUTPUT, ORDERBOOK_OUTPUT, TICKERS_OUTPUT, TABLE_OUTPUT, TABLE_DATASETS, buildTable, summarizeTable, withFundingExtras, tableExtremes, tapeTrades, viewTrades, summarizeTrades } from '../../ts/tools/ui.js';
 import { joinNotices, missingTickersNotice } from '../../ts/tools/common.js';
-import { VIEW_SOURCES, UI_MIME_TYPE, UI_EXTENSION_ID, UI_STATUSES, renderView, readUiAsset, viewUri, buildViewCatalog, defaultViewCatalog, uiToolMeta, isUiPayload, toUiContent, uiNotice, uiModeFromEnv, parseUiMode, parseUiWhenUnknown, uiSupport, decideUiStatus, attachesView, requestClientCapabilities, type UiMode, type UiSupport, type UiWhenUnknown } from '../../ts/ui.js';
+import { VIEW_SOURCES, MARKET_VIEWS, ACCOUNT_VIEWS, UI_MIME_TYPE, UI_EXTENSION_ID, UI_STATUSES, renderView, readUiAsset, viewUri, buildViewCatalog, defaultViewCatalog, uiToolMeta, isUiPayload, toUiContent, uiNotice, uiModeFromEnv, parseUiMode, parseUiWhenUnknown, uiSupport, decideUiStatus, attachesView, requestClientCapabilities, type UiMode, type UiSupport, type UiWhenUnknown } from '../../ts/ui.js';
 import { CLIENT_CAPABILITIES_META_KEY } from '@modelcontextprotocol/server';
 import { registerSecret, clearSecrets } from '../../ts/redact.js';
 // @ts-ignore - a plain .mjs module shared with the preview script
-import { chartPayload, bookPayload, tickersPayload, tablePayload } from '../../scripts/preview-payloads.mjs';
+import { chartPayload, bookPayload, tickersPayload, tablePayload, tradesTablePayload, fundingTablePayload, balancePayload, ordersPayload, manyOrdersPayload, positionsPayload } from '../../scripts/preview-payloads.mjs';
+import { BALANCE_OUTPUT, ORDERS_OUTPUT, POSITIONS_OUTPUT } from '../../ts/tools/ui-account.js';
 
 const uiDir = path.join (path.dirname (fileURLToPath (import.meta.url)), '..', '..', 'ts', 'ui');
 // summarizeCandles only needs iso8601 from the exchange
@@ -264,11 +265,12 @@ test ('missingTickersNotice names the symbols, and is silent when none is missin
 // ---------------------------------------------------------------------------------------
 // ui.ts — views and versioned URIs
 
-test ('VIEW_SOURCES: four views with distinct names and an existing template each', () => {
-    assert.deepEqual (Object.keys (VIEW_SOURCES).sort (), [ 'chart', 'orderbook', 'table', 'tickers' ]);
+test ('VIEW_SOURCES: seven views (four market, three account) with distinct names and an existing template each', () => {
+    assert.deepEqual (Object.keys (VIEW_SOURCES).sort (), [ 'balance', 'chart', 'orderbook', 'orders', 'positions', 'table', 'tickers' ]);
+    assert.deepEqual ([ ...MARKET_VIEWS, ...ACCOUNT_VIEWS ].sort (), Object.keys (VIEW_SOURCES).sort ());
     const views = Object.values (VIEW_SOURCES);
-    assert.equal (new Set (views.map ((view) => view.name)).size, 4);
-    assert.equal (new Set (views.map ((view) => view.slug)).size, 4);
+    assert.equal (new Set (views.map ((view) => view.name)).size, 7);
+    assert.equal (new Set (views.map ((view) => view.slug)).size, 7);
     for (const view of views) {
         assert.ok (fs.existsSync (path.join (uiDir, view.file)), view.file + ' must exist in ts/ui');
     }
@@ -291,7 +293,7 @@ test ('defaultViewCatalog: rendered once, each URI hashes its own document', () 
         assert.equal (view.uri, viewUri (view.slug, view.html), key);
         assert.equal (view.html, renderView (view.file), key);
     }
-    assert.equal (new Set (Object.values (catalog).map ((view) => view.uri)).size, 4);
+    assert.equal (new Set (Object.values (catalog).map ((view) => view.uri)).size, 7);
     // building again from the same files gives the same URIs (hosts cache by URI across restarts)
     const again = buildViewCatalog ();
     for (const key of Object.keys (catalog) as (keyof typeof VIEW_SOURCES)[]) {
@@ -513,12 +515,75 @@ test ('buildTable: cells are typed by their column, empty columns go, a series i
     ], 2);
     assert.deepEqual (trades.columns.map ((column) => column.key), [ 'timestamp', 'side', 'price', 'amount' ]);
     assert.deepEqual (trades.rows, [ [ 1700000002000, 'sell', 102, 3 ], [ 1700000001000, null, 101, 1 ] ]);
-    const rates = buildTable (TABLE_DATASETS.funding_rates, [ { 'symbol': 'B/U:U', 'fundingRate': 0.0001, 'fundingDatetime': '2023-11-15T00:00:00.000Z' }, { 'symbol': 'A/U:U', 'fundingRate': -0.0002 } ], 50);
-    assert.deepEqual (rates.columns.map ((column) => column.key), [ 'symbol', 'fundingRate', 'fundingTimestamp' ]);
+    // funding: the next funding read from the datetime twin, kept only while it is ahead
+    const before = Date.parse ('2023-11-14T00:00:00.000Z');
+    const rates = buildTable (TABLE_DATASETS.funding_rates, [
+        withFundingExtras ({ 'symbol': 'B/U:U', 'fundingRate': 0.0001, 'fundingDatetime': '2023-11-15T00:00:00.000Z' }, before),
+        withFundingExtras ({ 'symbol': 'A/U:U', 'fundingRate': -0.0002 }, before),
+    ], 50);
+    assert.deepEqual (rates.columns.map ((column) => column.key), [ 'symbol', 'fundingRate', 'nextFundingTime' ]);
     assert.deepEqual (rates.rows, [ [ 'B/U:U', 0.0001, 1700006400000 ], [ 'A/U:U', -0.0002, null ] ], 'request order is kept');
-    assert.deepEqual (summarizeTable ({}, TABLE_DATASETS.funding_rates, rates), { 'count': 2, 'rows': [ { 'symbol': 'B/U:U', 'fundingRate': 0.0001, 'fundingDatetime': '2023-11-15T00:00:00.000Z' }, { 'symbol': 'A/U:U', 'fundingRate': -0.0002 } ] });
+    assert.deepEqual (summarizeTable ({}, TABLE_DATASETS.funding_rates, rates), {
+        'count': 2, 'highest': 0.0001, 'highestSymbol': 'B/U:U', 'lowest': -0.0002, 'lowestSymbol': 'A/U:U', 'median': -0.00005,
+        'rows': [ { 'symbol': 'B/U:U', 'fundingRate': 0.0001, 'nextFundingTime': '2023-11-15T00:00:00.000Z' }, { 'symbol': 'A/U:U', 'fundingRate': -0.0002 } ],
+    });
     assert.deepEqual (summarizeTable ({}, TABLE_DATASETS.trades, trades), { 'count': 2, 'from': '2023-11-14T22:13:21.000Z', 'to': '2023-11-14T22:13:22.000Z', 'rows': [ { 'datetime': '2023-11-14T22:13:22.000Z', 'side': 'sell', 'price': 102, 'amount': 3 }, { 'datetime': '2023-11-14T22:13:21.000Z', 'price': 101, 'amount': 1 } ] });
     assert.deepEqual (buildTable (TABLE_DATASETS.open_interest, [], 50), { 'columns': [], 'rows': [] });
+});
+
+test ('withFundingExtras: an annualised rate only from a reported interval, the next funding only while ahead', () => {
+    const now = 1700000000000;
+    const eight = withFundingExtras ({ 'symbol': 'A', 'fundingRate': 0.0001, 'interval': '8h' }, now);
+    assert.equal (Number (eight.annualizedRate.toFixed (6)), 0.1095, '3 fundings a day, 365 days');
+    assert.equal (Number (withFundingExtras ({ 'fundingRate': 0.0001, 'interval': '1h' }, now).annualizedRate.toFixed (6)), 0.876);
+    // no interval, or one that is not a duration, is no annualised rate: never an assumed 8h
+    for (const interval of [ undefined, '', 'weekly', 8 ]) {
+        assert.equal (withFundingExtras ({ 'fundingRate': 0.0001, interval }, now).annualizedRate, undefined, String (interval));
+    }
+    assert.equal (withFundingExtras ({ 'fundingRate': 'x', 'interval': '8h' }, now).annualizedRate, undefined);
+    // okx-style: fundingTimestamp is the upcoming one, nextFundingTimestamp the one after
+    assert.equal (withFundingExtras ({ 'fundingTimestamp': now + 1000, 'nextFundingTimestamp': now + 9000 }, now).nextFundingTime, now + 1000);
+    // a venue that reports the last settlement in fundingTimestamp: the next one is the one ahead
+    assert.equal (withFundingExtras ({ 'fundingTimestamp': now - 1000, 'nextFundingTimestamp': now + 9000 }, now).nextFundingTime, now + 9000);
+    assert.equal (withFundingExtras ({ 'fundingTimestamp': now - 1000 }, now).nextFundingTime, undefined, 'none ahead is none');
+    // the exchange's record is copied, never written to
+    const record = { 'fundingRate': 0.0001, 'interval': '8h' };
+    withFundingExtras (record, now);
+    assert.deepEqual (record, { 'fundingRate': 0.0001, 'interval': '8h' });
+    assert.equal (withFundingExtras (null, now), null);
+});
+
+test ('tableExtremes: highest, lowest and median of a column, with the symbol of the row', () => {
+    const table = { 'columns': [ { 'key': 'symbol', 'label': 'Symbol', 'kind': 'text' as const }, { 'key': 'fundingRate', 'label': 'Funding rate', 'kind': 'rate' as const } ], 'rows': [ [ 'A', 0.0003 ], [ 'B', null ], [ 'C', -0.0001 ], [ 'D', 0.0001 ] ] };
+    assert.deepEqual (tableExtremes (table, 'fundingRate'), { 'highest': 0.0003, 'highestSymbol': 'A', 'lowest': -0.0001, 'lowestSymbol': 'C', 'median': 0.0001 });
+    assert.deepEqual (tableExtremes ({ ...table, 'rows': [ [ 'A', null ] ] }, 'fundingRate'), {});
+    assert.deepEqual (tableExtremes (table, 'nope'), {});
+});
+
+test ('tapeTrades / viewTrades / summarizeTrades: newest first, nothing guessed, VWAP by base amount', () => {
+    const tape = tapeTrades ([
+        { 'id': 'a', 'timestamp': 1000, 'side': 'buy', 'price': 100, 'amount': 2, 'cost': 200 },
+        { 'id': 7, 'timestamp': 3000, 'side': 'sell', 'price': 110, 'amount': 1 },
+        { 'timestamp': 2000, 'side': 'other', 'price': 105, 'amount': 1, 'cost': 'x' },
+        { 'timestamp': 'x', 'price': 1, 'amount': 1 },
+        null,
+    ], 10);
+    assert.deepEqual (tape, [
+        { 'id': '7', 'timestamp': 3000, 'side': 'sell', 'price': 110, 'amount': 1, 'cost': null },
+        { 'id': null, 'timestamp': 2000, 'side': null, 'price': 105, 'amount': 1, 'cost': null },
+        { 'id': 'a', 'timestamp': 1000, 'side': 'buy', 'price': 100, 'amount': 2, 'cost': 200 },
+    ]);
+    assert.equal (tapeTrades (tape, 1).length, 1);
+    assert.deepEqual (viewTrades ([ { 'id': null, 'timestamp': 1, 'side': null, 'price': 100.123456789012, 'amount': 0.30000000000000004, 'cost': null } ]), [ { 'id': null, 'timestamp': 1, 'side': null, 'price': 100.1234568, 'amount': 0.3, 'cost': null } ]);
+    assert.deepEqual (summarizeTrades (tape, amountUnitOf ({ 'base': 'BTC' })), {
+        'spanSeconds': 2, 'last': 110, 'lastSide': 'sell', 'vwap': 103.75, 'buys': 1, 'sells': 1, 'unknownSide': 1,
+        'buyVolume': 2, 'sellVolume': 1, 'buyVolumePercent': 66.67, 'volumeUnit': 'BTC',
+    });
+    // an inverse contract of 100 USD: 100 contracts at 50000 are 0.2 BTC, at 25000 0.4 BTC
+    const inverse = summarizeTrades (tapeTrades ([ { 'timestamp': 2, 'side': 'buy', 'price': 50000, 'amount': 100 }, { 'timestamp': 1, 'side': 'buy', 'price': 25000, 'amount': 100 } ], 10), amountUnitOf ({ 'contract': true, 'contractSize': 100, 'inverse': true }));
+    assert.equal (inverse.vwap, Number (((50000 * 0.2 + 25000 * 0.4) / 0.6).toPrecision (10)));
+    assert.equal (inverse.volumeUnit, 'contracts');
+    assert.deepEqual (summarizeTrades ([]), {});
 });
 
 // the preview and DOM-test payloads are what the views are developed against: they must be
@@ -529,6 +594,17 @@ test ('preview payloads satisfy the tools\' outputSchema', () => {
         [ 'orderbook', ORDERBOOK_OUTPUT, bookPayload () ],
         [ 'tickers', TICKERS_OUTPUT, tickersPayload () ],
         [ 'table', TABLE_OUTPUT, tablePayload () ],
+        [ 'table (trades)', TABLE_OUTPUT, tradesTablePayload () ],
+        [ 'table (funding rates)', TABLE_OUTPUT, fundingTablePayload () ],
+        [ 'balance', BALANCE_OUTPUT, balancePayload ('live') ],
+        [ 'balance sandbox', BALANCE_OUTPUT, balancePayload ('sandbox') ],
+        [ 'orders open', ORDERS_OUTPUT, ordersPayload ('live', 'open') ],
+        [ 'orders all', ORDERS_OUTPUT, ordersPayload ('sandbox', 'all') ],
+        [ 'orders empty', ORDERS_OUTPUT, ordersPayload ('live', 'open', 'LTC/USDT') ],
+        [ 'orders long', ORDERS_OUTPUT, manyOrdersPayload () ],
+        [ 'positions', POSITIONS_OUTPUT, positionsPayload ('live') ],
+        [ 'positions mixed', POSITIONS_OUTPUT, positionsPayload ('live', 'mixed') ],
+        [ 'positions sandbox', POSITIONS_OUTPUT, positionsPayload ('sandbox') ],
     ];
     for (const [ name, schema, payload ] of cases) {
         const parsed = schema.safeParse (payload);

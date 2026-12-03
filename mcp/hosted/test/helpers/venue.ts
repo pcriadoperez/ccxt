@@ -148,6 +148,10 @@ export function createVenue (ids: string[] = [ 'alpha', 'beta' ], extraSymbols =
                 return upstream (this, 'fetchFundingRate', [ symbol ], () => ({ symbol, 'fundingRate': 0.0001, 'fundingTimestamp': 1700006400000 }));
             }
 
+            async fetchFundingRates (symbols: string[]): Promise<any> {
+                return upstream (this, 'fetchFundingRates', [ symbols ], () => Object.fromEntries (symbols.map ((symbol) => [ symbol, { symbol, 'fundingRate': 0.0001, 'interval': '8h', 'markPrice': 100 } ])));
+            }
+
             async fetchFundingRateHistory (symbol: string, since?: number, limit = 50): Promise<any> {
                 return upstream (this, 'fetchFundingRateHistory', [ symbol, since, limit ], () => [ { symbol, 'fundingRate': 0.0001, 'timestamp': 1700000000000 }, { symbol, 'fundingRate': -0.0002, 'timestamp': 1700028800000 } ]);
             }
@@ -166,7 +170,7 @@ export function createVenue (ids: string[] = [ 'alpha', 'beta' ], extraSymbols =
             ticks = 0;
             constructor (config: Record<string, any> = {}) {
                 super (config);
-                this.has = { ...this.has, 'watchTicker': true, 'watchOrderBook': true, 'watchOHLCV': true, 'unWatchTicker': true, 'unWatchOrderBook': true, 'unWatchOHLCV': true };
+                this.has = { ...this.has, 'watchTicker': true, 'watchOrderBook': true, 'watchOHLCV': true, 'watchTrades': true, 'unWatchTicker': true, 'unWatchOrderBook': true, 'unWatchOHLCV': true, 'unWatchTrades': true };
                 control.ws.instances.push (this);
             }
 
@@ -205,6 +209,14 @@ export function createVenue (ids: string[] = [ 'alpha', 'beta' ], extraSymbols =
                 return Array.from ({ 'length': 10 }, (_, i) => [ open - (9 - i) * frame, 1, 2, 0.5, 1.5 + this.ticks, 100 ]);
             }
 
+            // the whole trades cache (newUpdates off): ten trades up to now, one a second
+            async watchTrades (symbol: string): Promise<any> {
+                await this.wsTick ('watchTrades', [ symbol ]);
+                const now = Date.now ();
+                return Array.from ({ 'length': 10 }, (_, i) => ({ 'id': 'w' + this.ticks + '-' + i, symbol, 'side': (i % 2) ? 'sell' : 'buy', 'price': 200 + i, 'amount': 1, 'cost': 200 + i, 'timestamp': now - (9 - i) * 1000 }));
+            }
+
+            async unWatchTrades (): Promise<void> {}
             async unWatchTicker (): Promise<void> {}
             async unWatchOrderBook (): Promise<void> {}
             async unWatchOHLCV (): Promise<void> {}

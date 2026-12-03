@@ -4,7 +4,7 @@ import type { ServerContext } from '../types.js';
 import { ok, TICKER_FIELDS } from '../format.js';
 import { ToolError } from '../errors.js';
 import { run, hasOwn, tradesSinceTolerance, clampLimit, limitParam, limitClamped, limitClampedNotice, sinceGapNotice, timeframeMs, parseSince, marketTypeMismatchNotice, fetchTickerList, normalizeBookSide, badTimeframe, joinNotices, missingTickersNotice, exchangeParam, predictionParam, paramsParam, sinceParam, symbolParam, marketTypeParam, MAX_CODE_LENGTH, MAX_SYMBOLS } from './common.js';
-import { UI_STATUSES, uiToolMeta, uiNotice, decideUiStatus, uiSupport, requestClientCapabilities, attachesView, registerUiResources, type UiPayload, type ViewName } from '../ui.js';
+import { UI_STATUSES, uiToolMeta, uiNotice, decideUiStatus, uiSupport, requestClientCapabilities, attachesView, registerUiResources, MARKET_VIEWS, type UiPayload, type ViewName } from '../ui.js';
 import { currentRequestScope } from '../request-scope.js';
 import { registerLiveTool } from './live.js';
 
@@ -28,11 +28,11 @@ export function finite (value: any): value is number {
 // Exchange data is not trusted to have its type: every number the payload carries passes
 // through here, so a venue that returns a string or NaN can never fail the outputSchema
 // (which would turn a usable result into a protocol error) — it becomes null, as JSON would.
-function numberOrNull (value: any): number | null {
+export function numberOrNull (value: any): number | null {
     return finite (value) ? value : null;
 }
 
-function stringOrUndefined (value: any): string | undefined {
+export function stringOrUndefined (value: any): string | undefined {
     return (typeof value === 'string' && value.length > 0) ? value : undefined;
 }
 
@@ -215,7 +215,7 @@ export function tickerRow (ticker: any, fallbackSymbol: string): Record<string, 
 
 const scalar = z.union ([ z.number (), z.string (), z.null () ]);
 const numberRow = z.array (z.number ().nullable ());
-const viewBase = {
+export const viewBase = {
     'ui': z.enum (UI_STATUSES),
     'exchange': z.string (),
     'exchangeName': z.string (),
@@ -263,6 +263,101 @@ export const TICKERS_OUTPUT = z.object ({
     'tickers': z.array (tickerRowSchema).optional (),
 });
 
+// ---- live trades ----------------------------------------------------------------------------------
+// The trades the live hub serves to show_table's trades view (data "trades"), shaped here so
+// the hub and live_update share one definition.
+
+export interface TapeTrade {
+    id: string | null;
+    timestamp: number;
+    side: 'buy' | 'sell' | null;
+    price: number;
+    amount: number;
+    cost: number | null;
+}
+
+// A trade is kept only with a real time, price and amount; side and cost are kept when the
+// exchange sent them and are null otherwise (never guessed: some venues do not say which side
+// was the taker). Newest first, as the table lists them; trades within one millisecond keep
+// the exchange's order, newest first too
+export function tapeTrades (rows: any, limit: number): TapeTrade[] {
+    const trades: (TapeTrade & { order: number })[] = [];
+    (Array.isArray (rows) ? rows : []).forEach ((trade, order) => {
+        if (trade === null || typeof trade !== 'object' || !finite (trade.timestamp) || !finite (trade.price) || !finite (trade.amount)) {
+            return;
+        }
+        const id = (typeof trade.id === 'string' && trade.id.length > 0) ? trade.id.slice (0, 64) : (finite (trade.id) ? String (trade.id) : null);
+        trades.push ({
+            id,
+            'timestamp': trade.timestamp,
+            'side': (trade.side === 'buy' || trade.side === 'sell') ? trade.side : null,
+            'price': trade.price,
+            'amount': trade.amount,
+            'cost': finite (trade.cost) ? trade.cost : null,
+            order,
+        });
+    });
+    trades.sort ((a, b) => (b.timestamp - a.timestamp) || (b.order - a.order));
+    return trades.slice (0, limit).map (({ 'order': _order, ...trade }) => trade);
+}
+
+// what the view receives: the digits of a table cell (TABLE_NUMBER_DIGITS), so a trade sent
+// again by a live update is the same row the render drew and the view can recognise it
+export function viewTrades (trades: TapeTrade[]): TapeTrade[] {
+    const round = (value: number) => Number (value.toPrecision (TABLE_NUMBER_DIGITS));
+    return trades.map ((trade) => ({ ...trade, 'price': round (trade.price), 'amount': round (trade.amount), 'cost': (trade.cost === null) ? null : round (trade.cost) }));
+}
+
+// What the model reads about recent trades besides the rows: the span, the last trade, the
+// buy/sell split of the traded amount and the volume-weighted average price. Amounts are summed
+// in the market's own unit (volumeUnit: base currency, or contracts on a contract market); the
+// average weighs each trade by its base-currency amount, so it is right for contract markets
+// too, inverse ones included. Trades the exchange gave no side for are in neither total
+export function summarizeTrades (trades: TapeTrade[], unit?: AmountUnit): Record<string, any> {
+    if (trades.length === 0) {
+        return {};
+    }
+    const newest = trades[0];
+    const oldest = trades[trades.length - 1];
+    let buyVolume = 0;
+    let sellVolume = 0;
+    let buys = 0;
+    let sells = 0;
+    let weighted = 0;
+    let weights = 0;
+    const size = unit?.contractSize ?? 1;
+    for (const trade of trades) {
+        if (trade.side === 'buy') {
+            buys += 1;
+            buyVolume += trade.amount;
+        } else if (trade.side === 'sell') {
+            sells += 1;
+            sellVolume += trade.amount;
+        }
+        const base = (unit?.inverse === true) ? ((trade.price !== 0) ? (trade.amount * size) / trade.price : 0) : trade.amount * size;
+        if (finite (base) && base > 0 && finite (trade.price * base)) {
+            weighted += trade.price * base;
+            weights += base;
+        }
+    }
+    const volume = buyVolume + sellVolume;
+    const precise = (value: number) => (finite (value) ? Number (value.toPrecision (12)) : undefined);
+    const unknownSide = trades.length - buys - sells;
+    return compactMeta ({
+        'spanSeconds': Math.round ((newest.timestamp - oldest.timestamp) / 1000),
+        'last': newest.price,
+        'lastSide': newest.side ?? undefined,
+        'vwap': (weights > 0 && finite (weighted / weights)) ? Number ((weighted / weights).toPrecision (10)) : undefined,
+        buys,
+        sells,
+        'unknownSide': (unknownSide > 0) ? unknownSide : undefined,
+        'buyVolume': precise (buyVolume),
+        'sellVolume': precise (sellVolume),
+        'buyVolumePercent': (volume > 0 && finite (volume)) ? Number (((buyVolume / volume) * 100).toFixed (2)) : undefined,
+        'volumeUnit': unit?.amountUnit,
+    });
+}
+
 // ---- tables -----------------------------------------------------------------------------------
 // show_table: list-shaped public data without a view of its own, one entry per dataset. The
 // dataset is an enum, never a method name, so the tool can reach only the reads listed here.
@@ -273,7 +368,9 @@ export const TABLE_MAX_SYMBOLS = 20;
 export const TABLE_SERIES_SUMMARY_ROWS = 10;
 export const TABLE_DATA = [ 'trades', 'funding_rates', 'funding_rate_history', 'open_interest', 'open_interest_history' ] as const;
 export type TableData = typeof TABLE_DATA[number];
-export const TABLE_COLUMN_KINDS = [ 'time', 'text', 'side', 'price', 'number', 'rate' ] as const;
+// countdown: a time the view counts down to while it is ahead ("in 3h 12m"), a time after that
+// value: an amount of quote currency (a trade's cost, open-interest value), shown to cents
+export const TABLE_COLUMN_KINDS = [ 'time', 'text', 'side', 'price', 'number', 'rate', 'countdown', 'value' ] as const;
 
 export interface TableColumn {
     key: string;
@@ -296,7 +393,35 @@ interface TableDataset {
     fallbackTool?: string;
     columns: TableColumn[];
     summaryKeys: string[];
+    // the highest, lowest and median of this column go into the summary
+    extremes?: string;
     fetch: (exchange: any, request: TableRequest) => Promise<any[]>;
+}
+
+const YEAR_MS = 365 * 86400000;
+
+// The funding columns ccxt does not have as such, derived only from what the exchange
+// reported, never assumed:
+// - annualizedRate: the rate over a year of its own interval; only with a parsable interval
+//   (no interval is no annualised rate, never an assumed 8h);
+// - nextFundingTime: the next funding the exchange named, the earliest of fundingTimestamp
+//   and nextFundingTimestamp still ahead (venues put the upcoming settlement in either one:
+//   binance and bybit in fundingTimestamp, okx in fundingTimestamp with the one after in
+//   nextFundingTimestamp); none ahead is none.
+export function withFundingExtras (record: any, now: number): any {
+    if (record === null || typeof record !== 'object') {
+        return record;
+    }
+    const extras: Record<string, any> = {};
+    const intervalMs = (typeof record.interval === 'string') ? timeframeMs (record.interval) : undefined;
+    if (finite (record.fundingRate) && intervalMs !== undefined && intervalMs > 0) {
+        extras['annualizedRate'] = record.fundingRate * (YEAR_MS / intervalMs);
+    }
+    const ahead = [ timeCell (record, 'fundingTimestamp'), timeCell (record, 'nextFundingTimestamp') ].filter ((time): time is number => finite (time) && time > now);
+    if (ahead.length > 0) {
+        extras['nextFundingTime'] = Math.min (...ahead);
+    }
+    return { ...record, ...extras };
 }
 
 function requireMethod (exchange: any, methods: string[], what: string): string {
@@ -334,7 +459,7 @@ const SYMBOL_COLUMN: TableColumn = { 'key': 'symbol', 'label': 'Symbol', 'kind':
 const FUNDING_RATE_COLUMN: TableColumn = { 'key': 'fundingRate', 'label': 'Funding rate', 'kind': 'rate' };
 const OPEN_INTEREST_COLUMNS: TableColumn[] = [
     { 'key': 'openInterestAmount', 'label': 'Open interest', 'kind': 'number' },
-    { 'key': 'openInterestValue', 'label': 'Value', 'kind': 'number' },
+    { 'key': 'openInterestValue', 'label': 'Value', 'kind': 'value' },
 ];
 
 export const TABLE_DATASETS: Readonly<Record<TableData, TableDataset>> = Object.freeze ({
@@ -342,7 +467,7 @@ export const TABLE_DATASETS: Readonly<Record<TableData, TableDataset>> = Object.
         'title': 'Recent trades',
         'series': true,
         'fallbackTool': 'get_trades',
-        'columns': [ TIME_COLUMN, { 'key': 'side', 'label': 'Side', 'kind': 'side' }, { 'key': 'price', 'label': 'Price', 'kind': 'price' }, { 'key': 'amount', 'label': 'Amount', 'kind': 'number' }, { 'key': 'cost', 'label': 'Cost', 'kind': 'number' } ],
+        'columns': [ TIME_COLUMN, { 'key': 'side', 'label': 'Side', 'kind': 'side' }, { 'key': 'price', 'label': 'Price', 'kind': 'price' }, { 'key': 'amount', 'label': 'Amount', 'kind': 'number' }, { 'key': 'cost', 'label': 'Cost', 'kind': 'value' } ],
         'summaryKeys': [ 'timestamp', 'side', 'price', 'amount' ],
         'fetch': (exchange, request) => exchange.fetchTrades (request.symbols[0], request.since, request.limit, request.params),
     },
@@ -352,15 +477,19 @@ export const TABLE_DATASETS: Readonly<Record<TableData, TableDataset>> = Object.
         'columns': [
             SYMBOL_COLUMN,
             FUNDING_RATE_COLUMN,
-            { 'key': 'fundingTimestamp', 'label': 'Funding time', 'kind': 'time' },
+            { 'key': 'annualizedRate', 'label': 'Annualised', 'kind': 'rate' },
+            { 'key': 'interval', 'label': 'Interval', 'kind': 'text' },
+            { 'key': 'nextFundingTime', 'label': 'Next funding', 'kind': 'countdown' },
             { 'key': 'nextFundingRate', 'label': 'Next rate', 'kind': 'rate' },
-            { 'key': 'nextFundingTimestamp', 'label': 'Next funding', 'kind': 'time' },
             { 'key': 'markPrice', 'label': 'Mark price', 'kind': 'price' },
             { 'key': 'indexPrice', 'label': 'Index price', 'kind': 'price' },
-            { 'key': 'interval', 'label': 'Interval', 'kind': 'text' },
         ],
-        'summaryKeys': [ 'symbol', 'fundingRate', 'fundingTimestamp', 'markPrice' ],
-        'fetch': (exchange, request) => perSymbol (exchange, request, 'fetchFundingRates', 'fetchFundingRate', 'funding rates'),
+        'summaryKeys': [ 'symbol', 'fundingRate', 'annualizedRate', 'interval', 'nextFundingTime', 'markPrice' ],
+        'extremes': 'fundingRate',
+        'fetch': async (exchange, request) => {
+            const now = Date.now ();
+            return (await perSymbol (exchange, request, 'fetchFundingRates', 'fetchFundingRate', 'funding rates')).map ((record) => withFundingExtras (record, now));
+        },
     },
     'funding_rate_history': {
         'title': 'Funding rate history',
@@ -399,7 +528,7 @@ function timeCell (record: any, key: string): number | null {
 }
 
 function tableCell (record: any, column: TableColumn): number | string | null {
-    if (column.kind === 'time') {
+    if (column.kind === 'time' || column.kind === 'countdown') {
         return timeCell (record, column.key);
     }
     const value = record[column.key];
@@ -433,7 +562,8 @@ export function summarizeTable (exchange: any, dataset: TableDataset, table: Bui
     const head = dataset.series ? table.rows.slice (0, TABLE_SERIES_SUMMARY_ROWS) : table.rows;
     const rows = head.map ((row) => compactMeta (Object.fromEntries (dataset.summaryKeys.filter ((key) => keys.includes (key)).map ((key) => {
         const value = row[keys.indexOf (key)];
-        const isTime = table.columns[keys.indexOf (key)].kind === 'time';
+        const kind = table.columns[keys.indexOf (key)].kind;
+        const isTime = kind === 'time' || kind === 'countdown';
         return [ isTime ? key.replace (/timestamp$/i, (word) => ((word === 'timestamp') ? 'datetime' : 'Datetime')) : key, (isTime && finite (value)) ? iso (exchange, value) : (value ?? undefined) ];
     }))));
     const times = dataset.series ? table.rows.map ((row) => row[keys.indexOf ('timestamp')]).filter (finite) : [];
@@ -441,7 +571,43 @@ export function summarizeTable (exchange: any, dataset: TableDataset, table: Bui
         'count': table.rows.length,
         'from': times.length ? iso (exchange, Math.min (...times)) : undefined,
         'to': times.length ? iso (exchange, Math.max (...times)) : undefined,
+        ...((dataset.extremes === undefined) ? {} : tableExtremes (table, dataset.extremes)),
         rows,
+    });
+}
+
+// the dataset's own figures, then the rows (the bulk of it) last
+function tableSummary (summary: Record<string, any>, extra: Record<string, any>): Record<string, any> {
+    const { rows, ...head } = summary;
+    return { ...head, ...extra, rows };
+}
+
+// the highest and lowest value of one column (with the symbol of its row) and the median
+export function tableExtremes (table: BuiltTable, key: string): Record<string, any> {
+    const keys = table.columns.map ((column) => column.key);
+    const column = keys.indexOf (key);
+    const symbol = keys.indexOf ('symbol');
+    const valued = (column === -1) ? [] : table.rows.filter ((row) => finite (row[column]));
+    if (valued.length === 0) {
+        return {};
+    }
+    const value = (row: (number | string | null)[]) => row[column] as number;
+    let highest = valued[0];
+    let lowest = valued[0];
+    for (const row of valued) {
+        highest = (value (row) > value (highest)) ? row : highest;
+        lowest = (value (row) < value (lowest)) ? row : lowest;
+    }
+    const sorted = valued.map (value).sort ((a, b) => a - b);
+    const middle = Math.floor (sorted.length / 2);
+    const median = (sorted.length % 2) ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+    const name = (row: (number | string | null)[]) => ((symbol === -1 || typeof row[symbol] !== 'string') ? undefined : row[symbol]);
+    return compactMeta ({
+        'highest': value (highest),
+        'highestSymbol': name (highest),
+        'lowest': value (lowest),
+        'lowestSymbol': name (lowest),
+        'median': Number (median.toPrecision (TABLE_NUMBER_DIGITS)),
     });
 }
 
@@ -456,10 +622,34 @@ export const TABLE_OUTPUT = z.object ({
     'missing': z.array (z.string ()).optional (),
     'timeframe': z.string ().optional (),
     'limit': z.number ().int ().optional (),
+    // trades: what the amounts and costs are in (amountUnit "contracts" on a contract market)
+    'base': z.string ().optional (),
+    'quote': z.string ().optional (),
+    'amountUnit': z.string ().optional (),
+    'contractSize': z.number ().optional (),
+    'inverse': z.boolean ().optional (),
     'summary': z.object ({
         'count': z.number ().int (),
         'from': z.string ().optional (),
         'to': z.string ().optional (),
+        // funding_rates: the highest, lowest and median rate
+        'highest': z.number ().optional (),
+        'highestSymbol': z.string ().optional (),
+        'lowest': z.number ().optional (),
+        'lowestSymbol': z.string ().optional (),
+        'median': z.number ().optional (),
+        // trades: the tape at a glance (summarizeTrades)
+        'spanSeconds': z.number ().optional (),
+        'last': z.number ().optional (),
+        'lastSide': z.string ().optional (),
+        'vwap': z.number ().optional (),
+        'buys': z.number ().int ().optional (),
+        'sells': z.number ().int ().optional (),
+        'unknownSide': z.number ().int ().optional (),
+        'buyVolume': z.number ().optional (),
+        'sellVolume': z.number ().optional (),
+        'buyVolumePercent': z.number ().optional (),
+        'volumeUnit': z.string ().optional (),
         'rows': z.array (z.record (z.string (), z.union ([ z.number (), z.string () ]))),
     }),
     'columns': z.array (z.object ({ 'key': z.string (), 'label': z.string (), 'kind': z.enum (TABLE_COLUMN_KINDS) })).optional (),
@@ -468,7 +658,7 @@ export const TABLE_OUTPUT = z.object ({
 
 // ---- registration -----------------------------------------------------------------------------
 
-interface Render {
+export interface Render {
     view: ViewName;
     fallbackTool: string | undefined; // the get_* tool that returns the full dataset, when one does
     summary: any; // the model's data: envelope.data and structuredContent.summary
@@ -508,10 +698,11 @@ export function viewToolMeta (ctx: ServerContext, view: ViewName): Record<string
     return (ctx.ui.policy.mode === 'off') ? undefined : { ...uiToolMeta (ctx.ui.views[view]), 'openai/widgetAccessible': true };
 }
 
-const READ_ONLY = { 'readOnlyHint': true, 'destructiveHint': false, 'openWorldHint': true };
+export const READ_ONLY = { 'readOnlyHint': true, 'destructiveHint': false, 'openWorldHint': true };
 
 export function registerUiTools (server: McpServer, ctx: ServerContext): void {
-    registerUiResources (server, ctx.ui.views, { 'publicCache': ctx.hosted, 'resourceMeta': ctx.ui.resourceMeta });
+    // the account views register their own resources, with their tools (./ui-account.ts)
+    registerUiResources (server, ctx.ui.views, { 'publicCache': ctx.hosted, 'resourceMeta': ctx.ui.resourceMeta, 'views': MARKET_VIEWS });
     const respond = uiResponder (server, ctx);
 
     server.registerTool ('show_chart', {
@@ -721,10 +912,21 @@ export function registerUiTools (server: McpServer, ctx: ServerContext): void {
         const returned = new Set (dataset.series ? requested : table.rows.map ((row) => row[0]));
         const missing = requested.filter ((symbol) => !returned.has (symbol));
         const shownTimeframe = dataset.usesTimeframe ? frame : undefined;
+        // trades: the units of the amount and cost columns, and the tape's figures for the model
+        const market = (data === 'trades') ? exchange.markets?.[requested[0]] : undefined;
+        const unit = (data === 'trades') ? amountUnitOf (market) : undefined;
+        const tradeSummary = (unit === undefined) ? {} : summarizeTrades (tapeTrades (records, rowLimit), unit);
+        const units = (unit === undefined) ? {} : {
+            'base': stringOrUndefined (market?.base),
+            'quote': stringOrUndefined (market?.quote),
+            'amountUnit': unit.amountUnit,
+            'contractSize': unit.contractSize,
+            'inverse': unit.inverse,
+        };
         return respond ({
             'view': 'table',
             'fallbackTool': dataset.fallbackTool,
-            'summary': summarizeTable (exchange, dataset, table),
+            'summary': tableSummary (summarizeTable (exchange, dataset, table), tradeSummary),
             'meta': { 'exchange': exchange.id, data, 'symbols': requested, 'timeframe': shownTimeframe, 'missing': missing.length ? missing : undefined, 'limitClamped': clamped },
             'notices': [
                 limitClampedNotice (clamped),
@@ -742,6 +944,7 @@ export function registerUiTools (server: McpServer, ctx: ServerContext): void {
                 'missing': missing.length ? missing : undefined,
                 'timeframe': shownTimeframe,
                 'limit': dataset.series ? rowLimit : undefined,
+                ...units,
             },
             'dataset': { 'columns': table.columns, 'rows': table.rows },
         });

@@ -2,13 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { buildViewCatalog, readUiAsset, viewUri, VIEW_SOURCES } from '../../ts/ui.js';
-import { connect, UI_EXTENSION, UI_META_KEYS, UI_MIME, UI_TOOLS, uiUri } from '../helpers/ui-client.js';
+import { connect, ACCOUNT_UI_TOOLS, ALL_UI_TOOLS, UI_EXTENSION, UI_META_KEYS, UI_MIME, UI_TOOLS, uiUri } from '../helpers/ui-client.js';
 
 // MCP Apps UI (io.modelcontextprotocol/ui), over a real client <-> server pair (see
 // test/helpers/ui-client.ts). What the server advertises: the show_* tools and their
 // versioned ui:// resources, each one a self-contained document.
 
-const VERSIONED_URI = /^ui:\/\/ccxt\/(chart|orderbook|tickers|table)\.[0-9a-f]{12}\.html$/;
+const VERSIONED_URI = /^ui:\/\/ccxt\/(chart|orderbook|tickers|table|balance|orders|positions)\.[0-9a-f]{12}\.html$/;
 
 for (const era of [ 'legacy', 'modern' ] as const) {
     test ('tools/list (' + era + '): the show_* tools — and only they — advertise a ui:// resource', async () => {
@@ -33,7 +33,19 @@ for (const era of [ 'legacy', 'modern' ] as const) {
             assert.equal (tool.outputSchema?.type, 'object', name + ' must declare an object outputSchema');
             assert.ok ((tool.outputSchema.required ?? []).includes ('ui'), name + ' outputSchema requires ui');
         }
-        const others = tools.filter ((tool: any) => !(tool.name in UI_TOOLS));
+        // the account views: the same view contract, for a configured account's own data
+        for (const name of Object.keys (ACCOUNT_UI_TOOLS)) {
+            const tool: any = byName.get (name);
+            const uri = uiUri (name);
+            assert.match (uri, VERSIONED_URI);
+            assert.ok (tool !== undefined, name + ' must be listed');
+            assert.deepEqual (tool._meta, { 'ui': { 'resourceUri': uri }, 'ui/resourceUri': uri, 'openai/outputTemplate': uri, 'openai/widgetAccessible': true }, name + ' _meta');
+            assert.equal (tool.annotations?.readOnlyHint, true, name + ' must be readOnly');
+            assert.equal (tool.annotations?.destructiveHint, false, name);
+            assert.deepEqual (tool.inputSchema?.required, [ 'account' ], name + ' takes an account name, nothing else is required');
+            assert.ok ((tool.outputSchema.required ?? []).includes ('ui'), name + ' outputSchema requires ui');
+        }
+        const others = tools.filter ((tool: any) => !(tool.name in ALL_UI_TOOLS));
         assert.ok (others.length > 20, 'the non-UI tools are listed too');
         for (const tool of others as any[]) {
             // the views' app-only refresh tool carries ui.visibility, never a resource
@@ -60,7 +72,7 @@ for (const era of [ 'legacy', 'modern' ] as const) {
                 const read: any = await client.readResource ({ uri });
                 assert.equal (read.contents[0].uri, uri, tool.name);
                 // the URI is the hash of exactly the document it serves
-                assert.equal (viewUri (UI_TOOLS[tool.name], read.contents[0].text), uri, tool.name);
+                assert.equal (viewUri (ALL_UI_TOOLS[tool.name], read.contents[0].text), uri, tool.name);
             }
         }
         await client.close ();
@@ -79,7 +91,8 @@ test ('resources/list: one versioned ui:// resource per view, with the MCP Apps 
     await off.close ();
     const { resources } = await client.listResources ();
     const ui = resources.filter ((resource: any) => resource.uri.startsWith ('ui://'));
-    assert.deepEqual (ui.map ((resource: any) => resource.uri).sort (), Object.keys (UI_TOOLS).map (uiUri).sort ());
+    // every tool tier is listed by default, the account views with it
+    assert.deepEqual (ui.map ((resource: any) => resource.uri).sort (), Object.keys (ALL_UI_TOOLS).map (uiUri).sort ());
     for (const resource of ui as any[]) {
         assert.match (resource.uri, VERSIONED_URI);
         assert.equal (resource.mimeType, UI_MIME, resource.uri);
@@ -88,7 +101,7 @@ test ('resources/list: one versioned ui:// resource per view, with the MCP Apps 
         assert.ok (typeof resource.description === 'string' && resource.description.length > 0);
         assert.equal (resource._meta?.ui?.prefersBorder, true, resource.uri + ' list entry _meta.ui.prefersBorder');
     }
-    assert.equal (new Set (ui.map ((resource: any) => resource.name)).size, Object.keys (UI_TOOLS).length);
+    assert.equal (new Set (ui.map ((resource: any) => resource.name)).size, Object.keys (ALL_UI_TOOLS).length);
     await client.close ();
 });
 
