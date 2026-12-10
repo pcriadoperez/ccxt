@@ -75,7 +75,7 @@ Every caller shares the server's IP addresses at each exchange. One abusive clie
 
 ## Interactive views (MCP Apps)
 
-- Same views as the stdio server: candlestick chart, order-book depth and ladder, price board. They are self-contained HTML with no network access and no external assets.
+- Same views as the stdio server: candlestick chart, order-book depth and ladder, price board. They are self-contained HTML with no external assets. Their one network request is the report of a press on a store badge (the CCXT Terminal apps): with telemetry on, the server writes its PostHog origin and project token into the views and allows that origin in their CSP (`_meta.ui.csp.connectDomains` on `resources/read`). With telemetry off the views are byte-for-byte the local server's and send nothing.
 - **Versioned URIs** (`ui://ccxt/chart.<content-hash>.html`), because hosts cache views by URI; ChatGPT for up to an hour.
 - **Capability detection.** Current-revision requests carry the client's capabilities; 2025-era stateless requests do not. When capabilities are unknown, the hosted server attaches the view payload (config `UI_WHEN_UNKNOWN`, default on). The payload is kept compact, because a host that does not render views may pass it to the model instead of the text summary.
 - `_meta.ui.domain` differs per host: Claude derives it from a hash of the exact connector URL, and ChatGPT requires its own unique value for directory submission. It is set per host once tested in each.
@@ -95,10 +95,10 @@ The three views update themselves while they are on screen (phase 1: polling; a 
 ## Observability
 
 - **PostHog MCP analytics** (`@posthog/mcp`, version pinned while the product is in beta), instrumenting each per-request server. EU host. The project token comes from the environment and is never committed.
-  - **Redaction** in `beforeSend`: a denylist of credential-like keys, argument values capped, tool responses dropped on success (the response size is recorded instead).
+  - **Redaction** in `beforeSend`: a denylist of credential-like keys, argument values capped, and a successful tool response (public market data) reduced to a short scrubbed sample capped at 4 KB, next to its full size (`POSTHOG_RESPONSE_PREVIEW=off` keeps only the size).
   - **Identity:** no person profiles for anonymous traffic. An `auth_state` property is sent from day one so dashboards survive phase 2.
   - **Correlation and volume:** a `request_id` on every event, and a sampling knob for success events.
-- **Logs** go over OTLP to PostHog Logs (`/i/v1/logs`): one wide line per request plus error lines, never payloads, correlated by `request_id` and `posthogDistinctId`.
+- **Logs** go over OTLP to PostHog Logs (`/i/v1/logs`): server events, warnings and errors, failed requests' lines, and a configurable sample of the successful requests' wide lines (none by default; every line is on stdout), never payloads, correlated by `request_id` and `posthogDistinctId`.
 - Both are flushed on shutdown, and the service runs without them when no token is configured.
 
 ## Deployment
