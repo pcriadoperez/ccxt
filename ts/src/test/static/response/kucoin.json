@@ -5,6 +5,53 @@
         "uta": false
     },
     "methods": {
+        "fetchDepositAddressesByNetwork": [
+            {
+                "description": "uta v2 deposit addresses use chain instead of chainId",
+                "method": "fetchDepositAddressesByNetwork",
+                "input": [
+                    "USDT",
+                    {
+                        "uta": true
+                    }
+                ],
+                "httpResponse": {
+                    "code": "200000",
+                    "data": [
+                        {
+                            "address": "0xf30a9b6968183668dbce515bd6449438ab3252b3",
+                            "memo": "",
+                            "remark": "",
+                            "chain": "eth",
+                            "toAccountType": "FUNDING",
+                            "expirationDate": 0,
+                            "currency": "USDT",
+                            "contractAddress": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+                            "chainName": "ERC20"
+                        }
+                    ]
+                },
+                "parsedResponse": {
+                    "ERC20": {
+                        "info": {
+                            "address": "0xf30a9b6968183668dbce515bd6449438ab3252b3",
+                            "memo": "",
+                            "remark": "",
+                            "chain": "eth",
+                            "toAccountType": "FUNDING",
+                            "expirationDate": 0,
+                            "currency": "USDT",
+                            "contractAddress": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+                            "chainName": "ERC20"
+                        },
+                        "currency": "USDT",
+                        "network": "ERC20",
+                        "address": "0xf30a9b6968183668dbce515bd6449438ab3252b3",
+                        "tag": ""
+                    }
+                }
+            }
+        ],
         "fetchCrossBorrowRate": [
             {
                 "description": "cross borrow rate parses the current rate and leaves timestamp undefined - the response carries no createdAt/timestamp",
@@ -499,24 +546,26 @@
                 ],
                 "httpResponse": {
                     "code": "200000",
-                    "data": {
-                        "symbol": ".ETHUSDTMFPI8H",
-                        "nextFundingRate": -0.000029,
-                        "fundingTime": 1776700800000,
-                        "fundingRateCap": 0.00375,
-                        "fundingRateFloor": -0.00375,
-                        "currentGranularity": 28800000,
-                        "newGranularity": 28800000,
-                        "newGranularityStartTime": 1750147200000
-                    }
+                    "data": [
+                        {
+                            "symbol": "ETHUSDTM",
+                            "nextFundingRate": "-0.000029",
+                            "fundingTime": 1776700800000,
+                            "fundingRateCap": "0.00375",
+                            "fundingRateFloor": "-0.00375",
+                            "currentGranularity": 28800000,
+                            "newGranularity": 28800000,
+                            "newGranularityStartTime": 1750147200000
+                        }
+                    ]
                 },
                 "parsedResponse": {
                     "info": {
-                        "symbol": ".ETHUSDTMFPI8H",
-                        "nextFundingRate": -0.000029,
+                        "symbol": "ETHUSDTM",
+                        "nextFundingRate": "-0.000029",
                         "fundingTime": 1776700800000,
-                        "fundingRateCap": 0.00375,
-                        "fundingRateFloor": -0.00375,
+                        "fundingRateCap": "0.00375",
+                        "fundingRateFloor": "-0.00375",
                         "currentGranularity": 28800000,
                         "newGranularity": 28800000,
                         "newGranularityStartTime": 1750147200000
@@ -2459,6 +2508,123 @@
         ],
         "fetchOHLCV": [
             {
+                "description": "spot candles from uta v2 (open, high, low, close order)",
+                "method": "fetchOHLCV",
+                "input": [
+                    "BTC/USDT",
+                    "1h",
+                    1798135200000,
+                    2,
+                    {
+                        "uta": true
+                    }
+                ],
+                "httpResponse": {
+                    "code": "200000",
+                    "data": {
+                        "tradeType": "SPOT",
+                        "symbol": "BTC-USDT",
+                        "list": [
+                            [
+                                1798138800,
+                                "48581.3",
+                                "48618.4",
+                                "48250",
+                                "48273.8",
+                                "93.48112454",
+                                "4524605.628424288"
+                            ],
+                            [
+                                1798135200,
+                                "49469.6",
+                                "49474.9",
+                                "48424.3",
+                                "48581.3",
+                                "176.1924524",
+                                "8599147.526171594"
+                            ]
+                        ]
+                    }
+                },
+                "parsedResponse": [
+                    [
+                        1798135200000,
+                        49469.6,
+                        49474.9,
+                        48424.3,
+                        48581.3,
+                        176.1924524
+                    ],
+                    [
+                        1798138800000,
+                        48581.3,
+                        48618.4,
+                        48250,
+                        48273.8,
+                        93.48112454
+                    ]
+                ]
+            },
+            {
+                "description": "mark price candles from uta v2 (open, high, low, close order)",
+                "method": "fetchOHLCV",
+                "input": [
+                    "BTC/USDT:USDT",
+                    "1h",
+                    1798135200000,
+                    2,
+                    {
+                        "price": "mark"
+                    }
+                ],
+                "httpResponse": {
+                    "code": "200000",
+                    "data": {
+                        "tradeType": "FUTURES",
+                        "klineType": "MARK_PRICE",
+                        "symbol": "XBTUSDTM",
+                        "list": [
+                            [
+                                1798138800,
+                                "48657.9",
+                                "48689.13",
+                                "48292.47",
+                                "48324.49",
+                                "0",
+                                "0"
+                            ],
+                            [
+                                1798135200,
+                                "49552.98",
+                                "49554.27",
+                                "48456.1",
+                                "48657.9",
+                                "0",
+                                "0"
+                            ]
+                        ]
+                    }
+                },
+                "parsedResponse": [
+                    [
+                        1798135200000,
+                        49552.98,
+                        49554.27,
+                        48456.1,
+                        48657.9,
+                        0
+                    ],
+                    [
+                        1798138800000,
+                        48657.9,
+                        48689.13,
+                        48292.47,
+                        48324.49,
+                        0
+                    ]
+                ]
+            },
+            {
                 "description": "fetch ohlcv for swap market",
                 "method": "fetchOHLCV",
                 "input": [
@@ -3948,6 +4114,81 @@
             }
         ],
         "fetchBalance": [
+            {
+                "description": "uta v2 classic account balance uses locked instead of hold",
+                "method": "fetchBalance",
+                "input": [
+                    {
+                        "uta": true,
+                        "type": "spot"
+                    }
+                ],
+                "httpResponse": {
+                    "code": "200000",
+                    "data": {
+                        "accountType": "SPOT",
+                        "ts": 1774244660519,
+                        "accounts": [
+                            {
+                                "accountSubtype": "",
+                                "riskRatio": "0",
+                                "currencies": [
+                                    {
+                                        "currency": "USDT",
+                                        "locked": "1.5",
+                                        "available": "6",
+                                        "liability": "0",
+                                        "balance": "7.5",
+                                        "equity": "7.5"
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                },
+                "parsedResponse": {
+                    "info": {
+                        "code": "200000",
+                        "data": {
+                            "accountType": "SPOT",
+                            "ts": 1774244660519,
+                            "accounts": [
+                                {
+                                    "accountSubtype": "",
+                                    "riskRatio": "0",
+                                    "currencies": [
+                                        {
+                                            "currency": "USDT",
+                                            "locked": "1.5",
+                                            "available": "6",
+                                            "liability": "0",
+                                            "balance": "7.5",
+                                            "equity": "7.5"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "timestamp": 1774244660519,
+                    "datetime": "2026-03-23T05:44:20.519Z",
+                    "USDT": {
+                        "free": 6,
+                        "used": 1.5,
+                        "total": 7.5,
+                        "debt": null
+                    },
+                    "free": {
+                        "USDT": 6
+                    },
+                    "used": {
+                        "USDT": 1.5
+                    },
+                    "total": {
+                        "USDT": 7.5
+                    }
+                }
+            },
             {
                 "description": "fetch swap balance",
                 "method": "fetchBalance",
