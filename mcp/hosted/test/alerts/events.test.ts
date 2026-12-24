@@ -132,6 +132,7 @@ for (const era of ERAS) {
         const next = await send (url, era, 'events/poll', { ...params, 'cursor': start.result.cursor });
         assert.equal (next.result.truncated, false);
         assert.equal ((await send (url, era, 'events/poll', { ...params, 'cursor': 'garbage' })).result.truncated, true);
+        assert.equal ((await send (url, era, 'events/poll', { ...params, 'cursor': 'x'.repeat (999) })).result?.truncated, true, 'longer than the service takes');
 
         const own = { 'name': 'alert.fired', 'arguments': {} };
         const from = (await send (url, era, 'events/poll', { ...own, 'cursor': null }, bearer (alertsId))).result.cursor;

@@ -64,6 +64,7 @@ test ('M1 client: a slow service costs its own limit, and a write says that it m
     const read = await failure (make ().call ('GET', API + '/alerts'));
     assert.ok (Date.now () - started < 1500);
     assert.doesNotMatch (read.message, /may have been saved/);
+    assert.doesNotMatch ((await failure (make ().call ('POST', API + '/alerts/preview', { 'body': {} }))).message, /may have been saved/, 'a preview saves nothing');
     assert.match ((await failure (make ().call ('POST', API + '/alerts', { 'body': {} }))).message, /did not answer in time.*may have been saved.*show_alerts/);
 });
 

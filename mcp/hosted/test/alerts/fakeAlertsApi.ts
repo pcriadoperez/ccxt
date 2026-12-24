@@ -390,6 +390,9 @@ export class FakeAlertsApi {
         }
         const own = body.name === 'alert.fired';
         if (path === '/internal/events/poll') {
+            if (body.cursor?.length > 200) {
+                throw new Refusal ('INVALID_RULE', 'cursor is missing or not valid.', { 'field': 'cursor' });
+            }
             const owner = own ? this.owner (request).owner : undefined;
             const alertId = own ? undefined : 'alr_poll00000001';
             if (!own) {
