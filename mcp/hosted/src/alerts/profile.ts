@@ -18,8 +18,8 @@ export class AlertsToolProfile extends HostedToolProfile {
 
 // each [from, to] must match exactly once, like the description edits of the hosted profile
 const EDITS: readonly (readonly [ string, string ])[] = [
-    [ 'CCXT market data (hosted, read-only): public prices, order books, candles and trades from major crypto exchanges.', 'CCXT market data and price alerts (hosted): public prices, order books, candles and trades from major crypto exchanges.' ],
-    [ 'call show_chart, show_orderbook, show_tickers or show_table. No trading', 'call show_chart, show_orderbook, show_tickers or show_table. To be told when a price moves, call preview_alert, then create_alert. No trading' ],
+    [ 'CCXT market data (hosted, read-only): public prices, order books, candles and trades from major crypto exchanges.', 'CCXT market data and price alerts: prices, order books, candles and trades from major exchanges.' ],
+    [ 'call show_chart, show_orderbook, show_tickers or show_table. No trading', 'call show_chart, show_orderbook, show_tickers or show_table. Alerts: preview_alert, create_alert. No trading' ],
     [ '\n\nTrading and account requests', `
 - Alerts watch a price, a % move or a funding rate on any ccxt exchange and send a message to Telegram, a webhook, Discord, Slack or a Claude task. Call preview_alert, show the person its sentence and the current value, and save with create_alert after a yes. The Alerts ID (al_...) is an alert-management code: it manages all alerts of one person, is shown in full only when it is made, and every alert tool takes it as alertsId. Keep it for the rest of the conversation; a new chat needs it again. For "why has it not fired", read status in show_alerts. An alert is a message, never an order.
 
