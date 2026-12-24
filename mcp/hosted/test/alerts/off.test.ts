@@ -31,7 +31,7 @@ for (const analytics of [ false, true ]) {
     });
 }
 
-test ('O1: with the tools on, only the chart gets a new address and the thirteen tools keep their definitions', async () => {
+test ('O1: with the tools on, only the chart, the order book and the price board get a new address, and the thirteen tools keep their definitions', async () => {
     const list = async (env: Record<string, string>) => {
         const { server, close } = await startForCapture ({ 'analytics': false, env });
         const response = await fetch (server.url, { 'method': 'POST', 'headers': { 'content-type': 'application/json', 'accept': 'application/json, text/event-stream' }, 'body': JSON.stringify ({ 'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list', 'params': {} }) });
@@ -41,10 +41,13 @@ test ('O1: with the tools on, only the chart gets a new address and the thirteen
     };
     const before = await list ({});
     const after = await list ({ 'ALERTS_TOOLS': 'on', 'ALERTS_API_URL': 'http://127.0.0.1:9', 'ALERTS_API_KEY': SERVICE_KEY, 'DEPLOYMENT_ENV': 'production' });
-    const plain = (tools: any[]) => tools.map ((tool) => JSON.parse (JSON.stringify (tool).replace (/ui:\/\/ccxt\/chart\.[0-9a-f]{12}/g, 'ui://ccxt/chart')));
+    const plain = (tools: any[]) => tools.map ((tool) => JSON.parse (JSON.stringify (tool).replace (/ui:\/\/ccxt\/(chart|orderbook|tickers)\.[0-9a-f]{12}/g, 'ui://ccxt/$1')));
     assert.equal (after.length, before.length + 10);
     assert.deepEqual (plain (after).slice (0, before.length), plain (before));
-    assert.notEqual (after.find ((tool: any) => tool.name === 'show_chart')._meta.ui.resourceUri, before.find ((tool: any) => tool.name === 'show_chart')._meta.ui.resourceUri);
+    const address = (tools: any[], name: string) => tools.find ((tool) => tool.name === name)._meta.ui.resourceUri;
+    for (const name of [ 'show_chart', 'show_orderbook', 'show_tickers' ]) {
+        assert.notEqual (address (after, name), address (before, name), name);
+    }
 });
 
 test ('O1: a flag without its address or key, or with a bad one, stops start-up', () => {

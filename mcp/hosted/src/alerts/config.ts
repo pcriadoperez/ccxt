@@ -5,7 +5,7 @@ import { int, onOff, type Env } from '../env.js';
 // other ALERTS_* variables hold.
 
 export interface AlertsConfig {
-    tools: boolean; // the alert tools, the panel and the chart's "Create alert" button
+    tools: boolean; // the alert tools, the panel and the views' "Create alert" button
     events: boolean; // MCP Events: events/list, subscribe, unsubscribe, poll
     eventsOpenai: boolean; // subscriptions without an Alerts ID, for ChatGPT's own callback
     apiUrl: string; // origin of the alerts service, no path

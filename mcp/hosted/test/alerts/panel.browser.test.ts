@@ -1,11 +1,13 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 // @ts-expect-error the canned payloads of the view previews have no types
-import { chartPayload } from '../../../scripts/preview-payloads.mjs';
+import { bookPayload, chartPayload, tickersPayload } from '../../../scripts/preview-payloads.mjs';
+import { readUiAsset, renderView, withViewAnalytics } from '../../../ts/ui.js';
+import { withAlerts } from '../../src/alerts/views.js';
 import { startAlertsHarness, send, tool, ID, type AlertsHarness } from './helpers.js';
 import { findPlaywright, openView, type HostKind, type OpenView } from './hostEmulator.js';
 
-// M3: the panel and the chart button in a real browser, inside pages that behave like the apps.
+// M3: the panel and the views' "Create alert" button in a real browser, inside pages that behave like the apps.
 // Every press goes through the real hosted server to the stand-in for the alerts service.
 
 const playwright = findPlaywright ();
@@ -15,6 +17,8 @@ let browser: any;
 let url = '';
 let panelHtml = '';
 let chartHtml = '';
+let bookHtml = '';
+let tickersHtml = '';
 let alertsId = '';
 let alertId = '';
 
@@ -29,6 +33,8 @@ before (async () => {
     const read = async (name: string) => (await send (url, 'legacy', 'resources/read', { 'uri': resources.find ((item: any) => item.name === name).uri })).result.contents[0].text;
     panelHtml = await read ('ccxt-alerts');
     chartHtml = await read ('ccxt-chart');
+    bookHtml = await read ('ccxt-orderbook');
+    tickersHtml = await read ('ccxt-tickers');
 });
 after (async () => {
     await browser?.close ();
@@ -215,6 +221,9 @@ async function openChart (kind: HostKind, more: any = {}, args: any = chartArgs)
     return view;
 }
 
+const said = (view: OpenView, text: string) => view.frame.waitForFunction ((expected: string) => document.querySelector ('.alert-said')?.textContent?.includes (expected), text);
+const request = (view: OpenView) => view.frame.locator ('.goes p').innerText ();
+const sendButton = (view: OpenView) => view.frame.getByRole ('button', { 'name': 'Send to chat' });
 const priceInput = (view: OpenView, index = 0) => view.frame.locator ('.alert-box input').nth (index);
 
 for (const kind of [ 'claude', 'chatgpt', 'chatgpt-old' ] as const) {
@@ -237,7 +246,7 @@ for (const kind of [ 'claude', 'chatgpt', 'chatgpt-old' ] as const) {
         const text = await view.frame.locator ('.goes p').innerText ();
         assert.match (text, new RegExp ('^Create a CCXT alert: tell me every time BTC/USDT on binance trades (above|below) ' + String (moved).replace ('.', '\\.') + '\\. It is [0-9.]+ now\\.'));
         await view.frame.getByRole ('button', { 'name': 'Send to chat' }).click ();
-        await status (view, 'not saved until you agree');
+        await said (view, 'not saved until you agree');
         assert.deepEqual (view.messages, [ text ]);
         assert.equal (await view.frame.locator ('.alert-line').count (), 0);
         assert.equal (h.api.calls ('POST', /\/alerts$/).length, 1, 'only the one made before');
@@ -270,7 +279,7 @@ test ('M3: chart: an app that refuses or never answers gets the text to copy, an
         await view.frame.getByRole ('button', { 'name': 'Send to chat' }).click ();
         await view.frame.waitForSelector ('.copybox textarea');
         assert.match (await view.frame.locator ('.copybox textarea').inputValue (), /^Create a CCXT alert/);
-        assert.doesNotMatch (await view.frame.locator ('#status').innerText (), /Sent/);
+        assert.doesNotMatch (await view.frame.locator ('.alert-said').innerText (), /Sent/);
         await view.close ();
     }
 });
@@ -305,4 +314,209 @@ test ('M3: chart: a chart of the past offers no alert', options, async () => {
     await view.setNow ({ 'structuredContent': chart (), 'content': [] });
     await view.frame.waitForFunction (() => (document.getElementById ('alert-new') as any).hidden === true);
     await view.close ();
+});
+
+// ---- order book and price board ----
+
+const WAIT = 'Check the rule with preview_alert, then save it. Use my usual destination, or ask me for one.';
+
+async function openBook (kind: HostKind, more: any = {}, args: any = { 'exchange': 'binance', 'symbol': 'BTC/USDT', 'limit': 50 }): Promise<OpenView> {
+    const view = await openView (browser, bookHtml, args, { 'structuredContent': bookPayload (), 'content': [] }, { kind, 'call': quiet, ...more });
+    await view.frame.waitForSelector ('#ladder tbody tr');
+    return view;
+}
+
+async function openTickers (kind: HostKind, more: any = {}, payload: any = tickersPayload (), args: any = { 'exchange': 'binance' }): Promise<OpenView> {
+    const view = await openView (browser, tickersHtml, args, { 'structuredContent': payload, 'content': [] }, { kind, 'call': quiet, ...more });
+    await view.frame.waitForSelector ('#board tr, #board .single');
+    return view;
+}
+
+for (const kind of [ 'claude', 'chatgpt', 'chatgpt-old' ] as const) {
+    test ('M3: order book in ' + kind + ': a level becomes a request in the chat, saving nothing', options, async () => {
+        const view = await openBook (kind);
+        const { bids, asks } = bookPayload ();
+        const rows = view.frame.locator ('#ladder table');
+        await rows.nth (0).locator ('tbody tr').nth (3).click ();
+        assert.equal (await view.frame.locator ('.alert-picked').count (), 0, 'a press picks nothing before the button');
+        await view.frame.locator ('#alert-new').click ();
+        assert.equal (await sendButton (view).isDisabled (), true, 'nothing is picked yet');
+        await rows.nth (1).locator ('tbody tr').nth (4).click ();
+        assert.match (await request (view), new RegExp ('trades above ' + String (asks[4][0]).replace ('.', '\\.') + '\\.'));
+        await rows.nth (0).locator ('tbody tr').nth (3).click ();
+        const text = 'Create a CCXT alert: tell me every time BTC/USDT on binance trades below ' + bids[3][0] + '. The middle of the order book is 94250 now. ' + WAIT;
+        assert.equal (await request (view), text);
+        assert.equal (await view.frame.locator ('.alert-picked').count (), 1);
+        assert.equal (await view.frame.locator ('.alert-line').count (), 1);
+        await sendButton (view).click ();
+        await said (view, 'not saved until you agree');
+        assert.deepEqual (view.messages, [ text ]);
+        assert.equal (await view.frame.locator ('.alert-line, .alert-picked, .picking').count (), 0);
+        assert.equal (h.api.calls ('POST', /\/alerts$/).length, 1, 'only the one made before');
+        assert.deepEqual (view.errors, []);
+        await view.close ();
+    });
+
+    test ('M3: price board in ' + kind + ': a row, a side and a price become a request in the chat, saving nothing', options, async () => {
+        const view = await openTickers (kind);
+        await view.frame.locator ('#alert-new').click ();
+        await view.frame.locator ('tr[data-key="ETH/USDT"]').click ();
+        assert.equal (await priceInput (view).inputValue (), '', 'the price of now would be true already');
+        assert.equal (await priceInput (view).getAttribute ('placeholder'), 'now 3312.45');
+        assert.equal (await sendButton (view).isDisabled (), true);
+        const pressed = () => view.frame.locator ('.alert-box [aria-pressed="true"]').innerText ();
+        await priceInput (view).fill ('3,000.5');
+        assert.equal (await pressed (), 'Below', 'the side follows the price');
+        await view.frame.getByRole ('button', { 'name': 'Above' }).click ();
+        assert.match (await request (view), /trades above 3000\.5\./, 'until the person picks one');
+        await view.frame.getByRole ('button', { 'name': 'Below' }).click ();
+        const text = 'Create a CCXT alert: tell me every time ETH/USDT on binance trades below 3000.5. It is 3312.45 now. ' + WAIT;
+        assert.equal (await request (view), text);
+        await sendButton (view).click ();
+        await said (view, 'not saved until you agree');
+        assert.deepEqual (view.messages, [ text ]);
+        assert.equal (await view.frame.locator ('.alert-picked, .picking').count (), 0);
+        assert.equal (h.api.calls ('POST', /\/alerts$/).length, 1, 'only the one made before');
+        assert.deepEqual (view.errors, []);
+        await view.close ();
+    });
+}
+
+test ('M3: order book: the keyboard alone picks a level, and new data in the middle of a press does not lose it', options, async () => {
+    const view = await openBook ('claude');
+    const { bids, asks } = bookPayload ();
+    await view.frame.locator ('#alert-new').focus ();
+    await view.page.keyboard.press ('Enter');
+    await view.frame.locator ('#plot svg').focus ();
+    await view.page.keyboard.press ('ArrowRight');
+    await view.page.keyboard.press ('ArrowRight');
+    await view.page.keyboard.press ('Enter');
+    assert.equal (await priceInput (view).inputValue (), String (asks[1][0]));
+    const row = await view.frame.locator ('#ladder table').nth (0).locator ('tbody tr').nth (2).boundingBox ();
+    await view.page.mouse.move (row.x + 20, row.y + 8);
+    await view.page.mouse.down ();
+    const next = bookPayload ();
+    next.bids = next.bids.map (([ price, amount ]: number[]) => [ price + 1, amount ]);
+    await view.setNow ({ 'structuredContent': next, 'content': [] });
+    await view.frame.waitForFunction ((text: string) => document.querySelector ('#ladder tbody td')?.textContent?.replace (',', '') === text, next.bids[0][0].toFixed (1));
+    await view.page.mouse.up ();
+    assert.equal (await priceInput (view).inputValue (), String (bids[2][0]), 'the level that was pressed');
+    await priceInput (view).focus ();
+    await priceInput (view).fill ('100000');
+    await view.page.keyboard.press ('Tab');
+    await view.page.keyboard.press ('Enter');
+    await said (view, 'Sent');
+    assert.match (view.messages[0], /trades above 100000\./);
+    assert.equal (await view.frame.evaluate (() => document.activeElement?.id), 'alert-new', 'the focus is not lost');
+    await view.close ();
+});
+
+test ('M3: price board: the keyboard alone picks a row, a sort keeps it marked, and one market needs no choice', options, async () => {
+    const view = await openTickers ('claude');
+    await view.frame.locator ('#alert-new').focus ();
+    await view.page.keyboard.press ('Enter');
+    await view.frame.locator ('tr[data-key]').first ().focus ();
+    await view.page.keyboard.press ('ArrowDown');
+    await view.page.keyboard.press ('Enter');
+    await view.page.keyboard.type ('4000');
+    assert.match (await request (view), /ETH\/USDT on binance trades above 4000\./);
+    await view.frame.getByRole ('button', { 'name': /24h change/ }).click ();
+    assert.equal (await view.frame.locator ('.alert-picked').getAttribute ('data-key'), 'ETH/USDT');
+    const next = tickersPayload ();
+    next.tickers[1].last = 3333;
+    await view.setNow ({ 'structuredContent': next, 'content': [] });
+    await view.frame.waitForFunction (() => document.querySelector ('.goes p')?.textContent?.includes ('It is 3333 now'));
+    assert.equal (await priceInput (view).inputValue (), '4000');
+    await view.frame.locator ('.alert-box select').selectOption ('PEPE/USDT');
+    assert.equal (await priceInput (view).getAttribute ('placeholder'), 'now 0.00001234');
+    await view.close ();
+    const payload = tickersPayload ();
+    const single = await openTickers ('claude', {}, { ...payload, 'symbols': [ 'BTC/USDT' ], 'tickers': payload.tickers.slice (0, 1) });
+    await single.frame.locator ('#alert-new').click ();
+    assert.equal (await single.frame.locator ('.alert-box select').isVisible (), false);
+    await priceInput (single).fill ('90000');
+    assert.match (await request (single), /BTC\/USDT on binance trades below 90000\./);
+    await single.close ();
+});
+
+test ('M3: order book and price board: an app that takes no message gets the text to copy, which live data does not remove', options, async () => {
+    for (const open of [ openBook, openTickers ]) {
+        const view = await open ('refusing');
+        await view.frame.locator ('#alert-new').click ();
+        await view.frame.locator ((open === openBook) ? '#ladder tbody tr' : 'tr[data-key]').first ().click ();
+        await priceInput (view).fill ('90000');
+        const text = await request (view);
+        await sendButton (view).click ();
+        await view.frame.waitForSelector ('.copybox textarea');
+        await view.setNow ({ 'structuredContent': (open === openBook) ? bookPayload () : tickersPayload (), 'content': [] });
+        await view.page.waitForTimeout (100);
+        assert.equal (await view.frame.locator ('.copybox textarea').inputValue (), text);
+        assert.deepEqual (view.messages, []);
+        await view.close ();
+    }
+});
+
+test ('M3: order book and price board: on a phone every target is 44 px high, a tap picks, a scroll does not', options, async () => {
+    for (const open of [ openBook, openTickers ]) {
+        const view = await open ('claude', { 'width': 390, 'touch': true });
+        await view.frame.locator ('#alert-new').tap ();
+        const row = view.frame.locator ((open === openBook) ? '#ladder tbody tr' : 'tr[data-key]');
+        await row.first ().dispatchEvent ('pointerdown', { 'button': 0, 'clientX': 50, 'clientY': 300 });
+        await view.frame.evaluate (() => window.dispatchEvent (new PointerEvent ('pointercancel')));
+        await view.frame.evaluate (() => window.dispatchEvent (new PointerEvent ('pointerup', { 'clientX': 50, 'clientY': 300 })));
+        assert.equal (await view.frame.locator ('.alert-picked').count (), 0);
+        await row.nth (1).tap ();
+        assert.equal (await view.frame.locator ('.alert-picked').count (), 1);
+        for (const selector of [ '#alert-new', '.alert-box button', '.alert-box input', '.alert-box select', '.picking tbody tr' ]) {
+            for (const box of await view.frame.locator (selector).evaluateAll ((nodes: Element[]) => nodes.map ((node) => node.getBoundingClientRect ().height))) {
+                assert.ok (box >= 43.5, selector + ' ' + box);
+            }
+        }
+        assert.ok (await view.frame.evaluate (() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), 'nothing sticks out');
+        await view.close ();
+    }
+});
+
+test ('M3: order book and price board: nothing to watch, or a request of its own parameters, offers no alert', options, async () => {
+    const hidden = (view: OpenView) => view.frame.locator ('#alert-new').isHidden ();
+    const views = [
+        await openView (browser, bookHtml, {}, { 'structuredContent': { ...bookPayload (), 'bids': [], 'asks': [] }, 'content': [] }, { 'kind': 'claude', 'call': quiet }),
+        await openBook ('claude', {}, { 'exchange': 'binance', 'symbol': 'BTC/USDT', 'params': { 'x': 1 } }),
+        await openTickers ('claude', {}, tickersPayload (), { 'exchange': 'binance', 'params': { 'x': 1 } }),
+    ];
+    await views[0].frame.waitForSelector ('.empty');
+    for (const view of views) {
+        assert.equal (await hidden (view), true);
+        assert.deepEqual (view.errors, []);
+        await view.close ();
+    }
+});
+
+test ('M3: "Send to chat" reports the view and the shape, and nothing of the request', options, async () => {
+    const analytics = withAlerts (withViewAnalytics (readUiAsset, { 'host': 'https://ph.example', 'token': 'phc_x' }), { 'button': true, 'internalTest': true });
+    const cases: [ string, any, string, string, (view: OpenView) => Promise<void> ][] = [
+        [ 'chart.html', chart (), 'chart', 'range', async (view) => view.frame.getByRole ('button', { 'name': 'Range' }).click () ],
+        [ 'orderbook.html', bookPayload (), 'orderbook', 'level', async (view) => priceInput (view).fill ('91234') ],
+        [ 'tickers.html', tickersPayload (), 'tickers', 'level', async (view) => {
+            await view.frame.locator ('.alert-box select').selectOption ('ETH/USDT');
+            await priceInput (view).fill ('91234');
+        } ],
+    ];
+    for (const [ file, payload, name, shape, pick ] of cases) {
+        const view = await openView (browser, renderView (file, analytics), {}, { 'structuredContent': payload, 'content': [] }, { 'kind': 'claude', 'call': quiet });
+        await view.frame.waitForSelector ('#alert-new:not([hidden])');
+        await view.frame.evaluate (() => {
+            (window as any).beacons = [];
+            navigator.sendBeacon = (to: any, body: any) => (window as any).beacons.push ([ to, body ]) > 0;
+        });
+        await view.frame.locator ('#alert-new').click ();
+        await pick (view);
+        await sendButton (view).click ();
+        await said (view, 'Sent');
+        const beacons = await view.frame.evaluate (() => (window as any).beacons);
+        assert.equal (beacons.length, 1, file);
+        const { event, properties } = JSON.parse (beacons[0][1]);
+        assert.deepEqual ([ beacons[0][0], event, properties ], [ 'https://ph.example/i/v0/e/', 'alert_send_clicked', { '$process_person_profile': false, '$geoip_disable': true, '$lib': 'ccxt-mcp-view', 'internal_test': true, 'view': name, shape } ]);
+        await view.close ();
+    }
 });

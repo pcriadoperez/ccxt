@@ -1,19 +1,16 @@
     // ---- "Create alert" (mcp/hosted/ui/chart-alerts.js, put here by the hosted server) ----
     //
-    // The person places one line, or two for a range; the chart writes the request for the
-    // chat. Nothing is saved from here: the assistant checks the rule and saves it after a yes.
-    // It runs inside the chart's own closure and uses its layout, data and digits.
-    var alertOn = false;
+    // The person places one line, or two for a range; alert-box.js does the rest. It runs inside
+    // the chart's own closure and uses its layout, data and digits.
+    var alerts = window.ccxtAlertBox;
     var alertMode = 'level';
     var alertPrices = { level: [], range: [] };
     var alertDrag = -1;
-    var alertSending = false;
-    var alertNew = app.element ('button', '', 'Create alert');
-    var alertBox = app.element ('div', 'alert-box');
     var alertInputs = app.element ('div', 'alert-row');
-    var alertText = app.element ('p');
-    var alertSend = app.element ('button', 'primary', 'Send to chat');
-    var alertModes = {};
+    var alertModes = alerts.choice ('Shape of the alert', [ [ 'level', 'Price line' ], [ 'range', 'Range' ] ], function (mode) {
+        alertMode = mode;
+        alertBox.refresh ();
+    });
 
     function alertLast () {
         return data.candles[data.candles.length - 1][4];
@@ -39,12 +36,6 @@
         return Number ((Math.round (price / step) * step).toFixed (alertDecimals ()));
     }
 
-    // plain digits, the way preview_alert takes them: no exponent, no separators
-    function alertPlain (price) {
-        var text = String (price);
-        return (text.indexOf ('e') === -1) ? text : price.toFixed (18).replace (/\.?0+$/, '');
-    }
-
     function alertLabel (price) {
         return app.price (price, Math.max (app.isNumber (digits) ? 0 : 2, app.decimals (price)));
     }
@@ -54,9 +45,9 @@
         var now = alertLast ();
         var prices = alertPrices[alertMode];
         var rule = (alertMode === 'level')
-            ? 'every time ' + market + ' trades ' + ((prices[0] >= now) ? 'above ' : 'below ') + alertPlain (prices[0])
-            : 'every time ' + market + ' trades above ' + alertPlain (Math.max (prices[0], prices[1])) + ', and every time it trades below ' + alertPlain (Math.min (prices[0], prices[1]));
-        return 'Create a CCXT alert: tell me ' + rule + '. It is ' + alertPlain (now) + ' now. Check the rule with preview_alert, then save it. Use my usual destination, or ask me for one.';
+            ? 'every time ' + market + ' trades ' + ((prices[0] >= now) ? 'above ' : 'below ') + alerts.plain (prices[0])
+            : 'every time ' + market + ' trades above ' + alerts.plain (Math.max (prices[0], prices[1])) + ', and every time it trades below ' + alerts.plain (Math.min (prices[0], prices[1]));
+        return alerts.request (rule, 'It is ' + alerts.plain (now));
     }
 
     function alertStart () {
@@ -71,8 +62,8 @@
 
     // called by renderPlot after every draw: live updates replace the whole svg
     function drawAlertLines () {
-        alertNew.hidden = !data.candles.length || staticChart ();
-        if (!alertOn || alertNew.hidden || !layout) {
+        alertBox.offer (data.candles.length > 0 && !staticChart ());
+        if (!alertBox.open || !layout) {
             return;
         }
         if (!alertPrices.level.length) {
@@ -106,36 +97,22 @@
         });
     }
 
-    function alertRefresh (keepInputs) {
-        alertNew.setAttribute ('aria-pressed', String (alertOn));
-        alertBox.hidden = !alertOn;
-        if (!alertOn) {
-            redraw ();
+    function alertDraw (keepInputs) {
+        redraw ();
+        if (!alertBox.open || keepInputs) {
             return;
         }
-        redraw ();
-        Object.keys (alertModes).forEach (function (mode) { alertModes[mode].setAttribute ('aria-pressed', String (mode === alertMode)); });
-        if (!keepInputs) {
-            alertInputs.textContent = '';
-            alertPrices[alertMode].forEach (function (price, index) {
-                var label = app.element ('label', '', (alertMode === 'level') ? 'Price' : (index ? 'Lower' : 'Upper'));
-                var input = document.createElement ('input');
-                input.inputMode = 'decimal';
-                input.autocomplete = 'off';
-                input.value = alertPlain (price);
-                input.addEventListener ('change', function () {
-                    var typed = input.value.replace (/\s/g, '');
-                    var value = Number (/^[0-9]{1,3}(,[0-9]{3})+(\.[0-9]*)?$/.test (typed) ? typed.replace (/,/g, '') : typed.replace (',', '.'));
-                    if (value > 0) {
-                        alertPrices[alertMode][index] = value;
-                    }
-                    alertRefresh ();
-                });
-                label.appendChild (input);
-                alertInputs.appendChild (label);
+        alertModes.show (alertMode);
+        alertInputs.textContent = '';
+        alertPrices[alertMode].forEach (function (price, index) {
+            var input = alerts.priceInput ();
+            input.value = alerts.plain (price);
+            input.addEventListener ('change', function () {
+                alertPrices[alertMode][index] = alerts.typed (input.value) || alertPrices[alertMode][index];
+                alertBox.refresh ();
             });
-        }
-        alertText.textContent = alertRequest ();
+            alertInputs.appendChild (alerts.field ((alertMode === 'level') ? 'Price' : (index ? 'Lower' : 'Upper'), input));
+        });
     }
 
     function alertMove (index, clientY) {
@@ -146,13 +123,13 @@
             return;
         }
         alertPrices[alertMode][index] = price;
-        alertInputs.querySelectorAll ('input')[index].value = alertPlain (price);
-        alertRefresh (true);
+        alertInputs.querySelectorAll ('input')[index].value = alerts.plain (price);
+        alertBox.refresh (true);
     }
 
     // the listeners sit on the plot, not on the svg: a live update replaces the svg mid-drag
     nodes.plot.addEventListener ('pointerdown', function (event) {
-        var handle = alertOn && event.target.closest && event.target.closest ('.alert-handle');
+        var handle = alertBox.open && event.target.closest && event.target.closest ('.alert-handle');
         if (handle) {
             alertDrag = Number (handle.getAttribute ('data-index'));
             nodes.plot.setPointerCapture (event.pointerId);
@@ -176,78 +153,19 @@
         }
     }, { passive: false });
     nodes.plot.addEventListener ('click', function (event) {
-        if (alertOn && alertDrag < 0 && alertMode === 'level' && layout) {
+        if (alertBox.open && alertDrag < 0 && alertMode === 'level' && layout) {
             alertMove (0, event.clientY);
         }
     });
 
-    function alertClose () {
-        alertOn = false;
-        alertPrices = { level: [], range: [] };
-        alertRefresh ();
-    }
-
-    (function () {
-        var modes = app.element ('div', 'segmented');
-        var row = app.element ('div', 'alert-row');
-        var goes = app.element ('div', 'goes');
-        var actions = app.element ('div', 'alert-row');
-        var cancel = app.element ('button', '', 'Cancel');
-        modes.setAttribute ('role', 'group');
-        modes.setAttribute ('aria-label', 'Shape of the alert');
-        [ [ 'level', 'Price line' ], [ 'range', 'Range' ] ].forEach (function (entry) {
-            var button = app.element ('button', '', entry[1]);
-            button.type = 'button';
-            button.addEventListener ('click', function () {
-                alertMode = entry[0];
-                alertRefresh ();
-            });
-            alertModes[entry[0]] = button;
-            modes.appendChild (button);
-        });
-        [ alertNew, alertSend, cancel ].forEach (function (button) { button.type = 'button'; });
-        alertNew.id = 'alert-new';
-        alertNew.hidden = true;
-        alertNew.title = 'Place a price on the chart and ask for an alert in the chat';
-        alertBox.hidden = true;
-        row.appendChild (modes);
-        row.appendChild (alertInputs);
-        goes.appendChild (app.element ('small', '', 'This goes to the chat'));
-        goes.appendChild (alertText);
-        actions.appendChild (alertSend);
-        actions.appendChild (cancel);
-        [ row, goes, actions ].forEach (function (part) { alertBox.appendChild (part); });
-        nodes.plot.parentNode.insertBefore (alertBox, nodes.plot.nextSibling);
-        nodes.controls.insertBefore (alertNew, nodes.controls.firstChild);
-        alertNew.addEventListener ('click', function () {
-            if (alertOn) {
-                alertClose ();
-            } else {
-                setStatus ('');
-                alertOn = true;
-                alertRefresh ();
-            }
-        });
-        cancel.addEventListener ('click', alertClose);
-        alertSend.addEventListener ('click', function () {
-            if (alertSending) {
-                return;
-            }
-            var text = alertRequest ();
-            alertSending = true;
-            alertSend.disabled = true;
-            alertSend.textContent = 'Sending…';
-            window.ccxtAlerts.sendMessage (text).then (function (sent) {
-                alertSending = false;
-                alertSend.disabled = false;
-                alertSend.textContent = 'Send to chat';
-                alertClose ();
-                if (sent) {
-                    setStatus ('Sent to the chat. The alert is not saved until you agree there.');
-                } else {
-                    setStatus ('');
-                    nodes.status.appendChild (window.ccxtAlerts.copyBox ('This app takes no messages from a chart. Copy this into the chat:', text, 3));
-                }
-            });
-        });
-    }) ();
+    var alertBox = alerts.box ({
+        view: 'chart',
+        title: 'Place a price on the chart and ask for an alert in the chat',
+        controls: nodes.controls,
+        place: function (box) { nodes.plot.parentNode.insertBefore (box, nodes.plot.nextSibling); },
+        parts: [ alertModes.node, alertInputs ],
+        shape: function () { return alertMode; },
+        text: alertRequest,
+        draw: alertDraw,
+        reset: function () { alertPrices = { level: [], range: [] }; }
+    });

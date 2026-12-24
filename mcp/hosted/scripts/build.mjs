@@ -13,7 +13,7 @@ import { build } from 'esbuild';
 
 const here = path.dirname (fileURLToPath (import.meta.url));
 const root = path.join (here, '..');
-// the shared views, and the alerts panel and chart button that only this server has
+// the shared views, and the alerts panel and the "Create alert" button that only this server has
 const uiDirs = [ path.join (root, '..', 'ts', 'ui'), path.join (root, 'ui') ];
 const pkg = JSON.parse (fs.readFileSync (path.join (root, 'package.json'), 'utf8'));
 

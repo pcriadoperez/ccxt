@@ -1,4 +1,4 @@
-// What the alerts panel and the chart's "Create alert" button need from the host and bridge.js
+// What the alerts panel and the views' "Create alert" button need from the host and bridge.js
 // (mcp/ts/ui, shared with the local server) does not offer: the _meta of a tool result, calls
 // that return the whole result, and a message to the chat. Loaded after bridge.js; its request
 // ids are strings, which bridge.js does not know and ignores.
