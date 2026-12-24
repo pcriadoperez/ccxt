@@ -11,16 +11,24 @@
         return (text.indexOf ('e') === -1) ? text : price.toFixed (18).replace (/\.?0+$/, '');
     }
 
-    // a typed price ("90,000.5", "90000,5"), or undefined when it is not one
+    // a typed price, or undefined when it is not one: "90,000.5", "90000,5", "90.000,5". Groups
+    // of thousands never start with a 0, and one group after a dot could be either, so it is
+    // read as decimals and self.write says so
     function typed (text) {
         var digits = text.replace (/\s/g, '');
-        digits = /^[0-9]{1,3}(,[0-9]{3})+(\.[0-9]*)?$/.test (digits) ? digits.replace (/,/g, '') : digits.replace (',', '.');
+        if (/^[1-9][0-9]{0,2}(,[0-9]{3})+(\.[0-9]*)?$/.test (digits)) {
+            digits = digits.replace (/,/g, '');
+        } else if (/^[1-9][0-9]{0,2}(\.[0-9]{3})+(,[0-9]*|\.[0-9]{3})$/.test (digits)) {
+            digits = digits.replace (/\./g, '').replace (',', '.');
+        } else {
+            digits = digits.replace (',', '.');
+        }
         var value = /^[0-9.]+$/.test (digits) ? Number (digits) : 0;
         return (value > 0 && isFinite (value)) ? value : undefined;
     }
 
     function request (rule, now) {
-        return 'Create a CCXT alert: tell me ' + rule + '.' + (now ? ' ' + now + ' now.' : '') + ' Check the rule with preview_alert, then save it. Use my usual destination, or ask me for one.';
+        return 'Create a CCXT alert: tell me ' + rule + '.' + (now ? ' ' + now + ' now.' : '') + ' Check the rule with preview_alert, show it to me, and save it after I say yes. Use my usual destination, or ask me for one.';
     }
 
     function field (label, control) {
@@ -55,18 +63,26 @@
 
     // A press, a tap or Enter on something the view draws. find (event) says what is there. It
     // is remembered from the start of the press, because a live update may replace it before the
-    // end, and a press that turns into a scroll picks nothing
+    // end, and a press that turns into a scroll picks nothing. It picks on the click, the last
+    // event of a press: what it draws would otherwise move a button under the finger
     function onPick (node, find, pick) {
         var held = null;
         node.addEventListener ('pointerdown', function (event) {
             var found = (event.button === 0) ? find (event) : null;
-            held = found ? { found: found, x: event.clientX, y: event.clientY } : null;
+            held = found ? { found: found, node: event.target, x: event.clientX, y: event.clientY } : null;
         });
-        window.addEventListener ('pointerup', function (event) {
+        var end = function (event) {
             var press = held;
             held = null;
             if (press && Math.abs (event.clientX - press.x) < 10 && Math.abs (event.clientY - press.y) < 10) {
                 pick (press.found, false);
+            }
+        };
+        window.addEventListener ('click', end);
+        // a mouse makes no click on something that was replaced while it was pressed
+        window.addEventListener ('pointerup', function (event) {
+            if (held && event.pointerType === 'mouse' && !held.node.isConnected) {
+                end (event);
             }
         });
         window.addEventListener ('pointercancel', function () { held = null; });
@@ -82,6 +98,7 @@
     // options: view, title (of the button), controls (where the button goes), place (box): puts
     // the box into the view, parts: the nodes above the request, shape (): 'level' or 'range',
     // text (): the request or '' while something is missing, hint: what to do then,
+    // input: the price field, when what is typed stays in it as typed,
     // draw (keep): the view draws what is picked, reset (): forget it
     function box (options) {
         var self = { open: false };
@@ -89,6 +106,7 @@
         var button = app.element ('button', '', 'Create alert');
         var panel = app.element ('div', 'alert-box');
         var row = app.element ('div', 'alert-row');
+        var reading = app.element ('small');
         var goes = app.element ('div', 'goes');
         var label = app.element ('small', '', 'This goes to the chat');
         var words = app.element ('p');
@@ -104,6 +122,8 @@
             words.textContent = text || options.hint || '';
             words.className = text ? '' : 'hint';
             send.disabled = sending || !text;
+            var value = options.input && typed (options.input.value);
+            reading.textContent = (value && plain (value) !== options.input.value.replace (/\s/g, '')) ? 'Read as ' + plain (value) : '';
         };
         function show () {
             button.setAttribute ('aria-pressed', String (self.open));
@@ -137,6 +157,7 @@
         button.title = options.title;
         said.setAttribute ('role', 'status');
         options.parts.forEach (function (part) { row.appendChild (part); });
+        row.appendChild (reading);
         goes.appendChild (label);
         goes.appendChild (words);
         actions.appendChild (send);

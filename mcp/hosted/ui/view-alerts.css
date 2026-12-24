@@ -21,6 +21,8 @@
 .picking tbody tr { cursor: pointer; }
 .picking tbody tr:hover { background: var(--bg-2); }
 .picking tbody tr.alert-picked { background: color-mix(in srgb, var(--alert) 16%, transparent); box-shadow: inset 3px 0 0 var(--alert); }
+.alert-box small:empty { display: none; }
+.alert-box small { color: var(--text-2); overflow-wrap: anywhere; }
 .alert-box .goes small { display: block; color: var(--text-2); font-size: 12px; }
 .alert-box .goes p, .copybox p { margin: 2px 0 0; overflow-wrap: anywhere; }
 .alert-box button.primary { background: var(--alert); border-color: var(--alert); color: var(--alert-ink); font-weight: 600; }

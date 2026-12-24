@@ -35,6 +35,8 @@
         destination_paused: 'Destination paused', destination_gone: 'Destination removed', alert_stopped: 'The alert was stopped', subscription_ended: 'The app stopped listening',
         timeout: 'No answer in time', dns: 'Address not found', tls: 'Bad certificate', refused: 'Connection refused', blocked: 'Address not allowed', http_4xx: 'Refused by the receiver', http_5xx: 'Error at the receiver', retries_over: 'No success after every try'
     };
+    var WORKED = { pause: 'Paused.', resume: 'Resumed.', 'delete': 'Deleted.', renew: 'Renewed.', remove_destination: 'Removed.' };
+    var STARTING_MS = [ 3000, 5000, 8000, 15000 ]; // when to look again at an alert that was just made
     var data = null;
     var pass = null;
     var passUntil = 0;
@@ -45,6 +47,8 @@
     var asking = ''; // the key of the one question that waits for a yes
     var working = ''; // the key of the button whose call is running
     var newId = '';
+    var looks = 0; // how often it was looked at again
+    var lookTimer = null;
     var statusRow = ''; // the row the last press was in: the status line belongs there
     var nodes = {};
     [ 'count', 'refresh', 'notice', 'list', 'places', 'foot', 'status' ].forEach (function (id) { nodes[id] = document.getElementById (id); });
@@ -128,9 +132,14 @@
             if (structured.gone) {
                 data = structured;
             }
+            // an ID that was just replaced ends the passes made with it
+            if (structured.stale && action === 'replace_id') {
+                pass = null;
+            }
             [ 'alerts', 'destinations' ].forEach (function (list) {
                 if (Array.isArray (structured[list])) {
                     data[list] = structured[list];
+                    delete data.failed;
                 }
             });
             idText = structured.id || idText;
@@ -168,7 +177,12 @@
         render ();
         act (action, id).then (function (answer) {
             working = '';
-            setStatus (done ? done (answer) : '');
+            var said = done ? done (answer) : '';
+            if (answer.structured.stale && WORKED[action]) {
+                changeRow (action, id);
+                said = WORKED[action] + ' The list could not be loaded again, so other changes may be missing.';
+            }
+            setStatus (said);
             if (action === 'test' || action === 'test_destination') {
                 history = {};
                 Object.keys (open).forEach (function (alertId) { if (open[alertId]) { loadHistory (alertId); } });
@@ -179,6 +193,24 @@
             setStatus (error.message, true);
             giveBack (key);
         });
+    }
+
+    // the change was made, but the lists did not come with the answer: show it in the one we have
+    function changeRow (action, id) {
+        var other = function (item) { return item.id !== id; };
+        if (action === 'delete') {
+            data.alerts = data.alerts.filter (other);
+            statusRow = '';
+        } else if (action === 'remove_destination') {
+            data.destinations = data.destinations.filter (other);
+            data.alerts.forEach (function (alert) { alert.destinations = (alert.destinations || []).filter (other); });
+            statusRow = '';
+        } else if (action !== 'renew') {
+            data.alerts.filter (function (alert) { return alert.id === id; }).forEach (function (alert) {
+                alert.state = (action === 'pause') ? 'paused' : 'active';
+                alert.status = WORKED[action];
+            });
+        }
     }
 
     // the pressed button lost the keyboard focus while it was disabled
@@ -249,6 +281,30 @@
         };
     }
 
+    // the service says so until the first price of a new market arrives, a few seconds
+    function isStarting (alert) {
+        return alert.state === 'active' && /Starting to watch/.test (alert.status || '');
+    }
+
+    function lookAgain () {
+        if (lookTimer || looks >= STARTING_MS.length || !direct () || !data.alerts.some (isStarting)) {
+            return;
+        }
+        lookTimer = setTimeout (function () {
+            var next = function () {
+                lookTimer = null;
+                render ();
+            };
+            looks += 1;
+            // not under a question, a press or a text that is being copied
+            if (working || asking || document.querySelector ('textarea') || !direct ()) {
+                next ();
+            } else {
+                act ('list').then (next, next);
+            }
+        }, STARTING_MS[looks]);
+    }
+
     function stateOf (alert) {
         if (alert.state === 'paused') {
             return [ 'Paused', '' ];
@@ -256,10 +312,13 @@
         if (alert.state !== 'active') {
             return [ 'Ended', '' ];
         }
-        if (alert.feed && alert.feed.mode === 'unavailable') {
-            return [ 'No data', 'bad' ];
+        if (alert.delivery === 'waiting') {
+            return [ 'Nowhere to send yet', 'wait' ];
         }
-        return (alert.delivery === 'waiting') ? [ 'Nowhere to send yet', 'wait' ] : [ 'Watching', 'on' ];
+        if (isStarting (alert)) {
+            return [ 'Starting', '' ];
+        }
+        return (alert.feed && alert.feed.mode === 'unavailable') ? [ 'No data', 'bad' ] : [ 'Watching', 'on' ];
     }
 
     function currentText (alert) {
@@ -481,7 +540,7 @@
     function drawNotice () {
         nodes.notice.textContent = '';
         if (newId) {
-            var box = notice ('This is your new Alerts ID. Keep it: it is shown only now.');
+            var box = notice ('This is your new Alerts ID. Keep it: it is shown only now. If the old one is in the settings of this connector, replace it there too.');
             box.appendChild (host.copyBox ('', newId, 1));
             box.appendChild (group ([ button ('tell', 'Give it to this chat', function () { statusRow = ''; render (); inChat ('My new CCXT Alerts ID is ' + newId + '. Use it from now on.'); }) ]));
             nodes.notice.appendChild (box);
@@ -509,7 +568,7 @@
         }
         if (data.gone) {
             nodes.count.textContent = '';
-            nodes.list.appendChild (app.element ('p', 'none', 'Everything was deleted. A new alert in the chat starts again with a new Alerts ID.'));
+            nodes.list.appendChild (app.element ('p', 'none', 'Everything was deleted. A new alert in the chat starts again with a new Alerts ID. If the old one is in the settings of this connector, remove it there first: it would be sent with every call.'));
             return;
         }
         if (data.failed) {
@@ -542,6 +601,7 @@
         if (home) {
             home.appendChild (nodes.status);
         }
+        lookAgain ();
         var key = focusKey || active;
         var target = key && Array.prototype.filter.call (document.querySelectorAll ('[data-key]'), function (node) { return node.getAttribute ('data-key') === key; })[0];
         if (target) {
@@ -553,8 +613,18 @@
         press ('refresh', 'list', '', '', function () { return ''; });
     }
 
+    // the pass can arrive after the data did
+    function loadOpen () {
+        Object.keys (open).forEach (function (id) {
+            if (open[id] && history[id] === undefined) {
+                loadHistory (id);
+            }
+        });
+    }
+
     // a chat that is opened again replays the old answer: draw it, then ask for the present state
     function settle () {
+        loadOpen ();
         if (data && !data.gone && direct () && Date.now () - (data.asOf || 0) > 60000) {
             refresh ();
         } else {
@@ -572,7 +642,7 @@
     app.connect ({
         name: 'ccxt-alerts',
         onResult: function (payload) {
-            if (!payload || payload.view !== 'alerts' || !Array.isArray (payload.alerts) || !Array.isArray (payload.destinations)) {
+            if (!payload || payload.view !== 'alerts' || !(payload.failed || (Array.isArray (payload.alerts) && Array.isArray (payload.destinations)))) {
                 setStatus ('The app sent data this panel cannot show.', true);
                 return;
             }
@@ -582,10 +652,8 @@
                 open[payload.focus] = true;
             }
             setStatus ('');
+            loadOpen ();
             render ();
-            if (payload.focus && direct ()) {
-                loadHistory (payload.focus);
-            }
         },
         onError: function (message) { setStatus (message, true); },
         onContext: function () { render (); }

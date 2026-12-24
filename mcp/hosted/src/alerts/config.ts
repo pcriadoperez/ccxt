@@ -48,6 +48,10 @@ export function loadAlertsConfig (env: Env): AlertsConfig | undefined {
     if (!alertsOn (env)) {
         return undefined;
     }
+    // guessed wrong, all of production's analytics would be marked as tests, or the reverse
+    if ((env['DEPLOYMENT_ENV'] ?? '').trim () === '') {
+        throw new Error (FLAGS.join (', ') + ': each needs DEPLOYMENT_ENV ("production", "staging", ...)');
+    }
     const url = (env['ALERTS_API_URL'] ?? '').trim ();
     const key = (env['ALERTS_API_KEY'] ?? '').trim ();
     if (url === '' || key === '') {
@@ -67,7 +71,8 @@ export function loadAlertsConfig (env: Env): AlertsConfig | undefined {
         eventsOpenai,
         'apiUrl': serviceOrigin (url),
         'apiKey': key,
-        'timeoutMs': int (env, 'ALERTS_TIMEOUT_MS', 12000, 1000),
+        // the service itself takes up to 10.5 s: less would count its slow answers as failures
+        'timeoutMs': int (env, 'ALERTS_TIMEOUT_MS', 12000, 12000),
         'maxConcurrent': int (env, 'ALERTS_MAX_CONCURRENT', 16, 1),
         'internalTest': alertsInternalTest (env),
     };

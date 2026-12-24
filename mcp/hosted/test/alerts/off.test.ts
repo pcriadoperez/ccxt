@@ -51,11 +51,12 @@ test ('O1: with the tools on, only the chart, the order book and the price board
 });
 
 test ('O1: a flag without its address or key, or with a bad one, stops start-up', () => {
-    const good = { 'ALERTS_API_URL': 'https://alerts.example.com', 'ALERTS_API_KEY': SERVICE_KEY };
+    const good = { 'ALERTS_API_URL': 'https://alerts.example.com', 'ALERTS_API_KEY': SERVICE_KEY, 'DEPLOYMENT_ENV': 'staging' };
     assert.equal (loadAlertsConfig (good), undefined);
     for (const flag of [ 'ALERTS_TOOLS', 'ALERTS_EVENTS', 'ALERTS_EVENTS_OPENAI' ]) {
-        assert.throws (() => loadAlertsConfig ({ [flag]: 'on' }), /ALERTS_API_URL and ALERTS_API_KEY/);
+        assert.throws (() => loadAlertsConfig ({ [flag]: 'on', 'DEPLOYMENT_ENV': 'ci' }), /ALERTS_API_URL and ALERTS_API_KEY/);
         assert.throws (() => loadAlertsConfig ({ [flag]: 'on', ...good, 'ALERTS_API_KEY': ' ' }), /ALERTS_API_URL and ALERTS_API_KEY/);
+        assert.throws (() => loadAlertsConfig ({ 'ALERTS_EVENTS': 'on', [flag]: 'on', ...good, 'DEPLOYMENT_ENV': ' ' }), /DEPLOYMENT_ENV/);
         assert.throws (() => loadAlertsConfig ({ [flag]: 'maybe', ...good }), new RegExp (flag));
     }
     assert.throws (() => loadAlertsConfig ({ 'ALERTS_EVENTS_OPENAI': 'on', ...good }), /needs ALERTS_EVENTS/);
@@ -66,6 +67,7 @@ test ('O1: a flag without its address or key, or with a bad one, stops start-up'
         assert.equal (loadAlertsConfig ({ 'ALERTS_TOOLS': 'on', ...good, 'ALERTS_API_URL': url })?.apiUrl, new URL (url).origin);
     }
     assert.throws (() => loadAlertsConfig ({ 'ALERTS_TOOLS': 'on', ...good, 'ALERTS_API_KEY': 'short' }), /32 characters/);
+    assert.throws (() => loadAlertsConfig ({ 'ALERTS_TOOLS': 'on', ...good, 'ALERTS_TIMEOUT_MS': '11999' }), /ALERTS_TIMEOUT_MS must be a number >= 12000/);
     assert.equal (loadAlertsConfig ({ 'ALERTS_TOOLS': 'on', ...good, 'DEPLOYMENT_ENV': 'production' })?.internalTest, false);
     assert.equal (loadAlertsConfig ({ 'ALERTS_TOOLS': 'on', ...good })?.internalTest, true);
 });

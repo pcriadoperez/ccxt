@@ -318,7 +318,7 @@ test ('M3: chart: a chart of the past offers no alert', options, async () => {
 
 // ---- order book and price board ----
 
-const WAIT = 'Check the rule with preview_alert, then save it. Use my usual destination, or ask me for one.';
+const WAIT = 'Check the rule with preview_alert, show it to me, and save it after I say yes. Use my usual destination, or ask me for one.';
 
 async function openBook (kind: HostKind, more: any = {}, args: any = { 'exchange': 'binance', 'symbol': 'BTC/USDT', 'limit': 50 }): Promise<OpenView> {
     const view = await openView (browser, bookHtml, args, { 'structuredContent': bookPayload (), 'content': [] }, { kind, 'call': quiet, ...more });
@@ -519,4 +519,161 @@ test ('M3: "Send to chat" reports the view and the shape, and nothing of the req
         assert.deepEqual ([ beacons[0][0], event, properties ], [ 'https://ph.example/i/v0/e/', 'alert_send_clicked', { '$process_person_profile': false, '$geoip_disable': true, '$lib': 'ccxt-mcp-view', 'internal_test': true, 'view': name, shape } ]);
         await view.close ();
     }
+});
+
+test ('M3: a tap picks and never presses what the picked level or row pushes under the finger', options, async () => {
+    for (const open of [ openBook, openTickers ]) {
+        for (const width of [ 320, 390, 430 ]) {
+            for (const nth of [ 0, 1, 2, 3 ]) {
+                const view = await open ('claude', { width, 'touch': true });
+                await view.frame.locator ('#alert-new').tap ();
+                await view.frame.locator ((open === openBook) ? '#ladder tbody tr' : 'tr[data-key]').nth (nth).tap ({ 'position': { 'x': 50, 'y': 10 } });
+                await view.page.waitForTimeout (50);
+                const where = open.name + ' ' + width + ' ' + nth;
+                assert.deepEqual (view.messages, [], where);
+                assert.equal (await view.frame.locator ('.alert-box').isVisible (), true, where);
+                assert.equal (await view.frame.locator ('.alert-picked').count (), 1, where);
+                await view.close ();
+            }
+        }
+    }
+});
+
+test ('M3: chart: a live price on the other side of the line changes the request, which is what is sent', options, async () => {
+    const view = await openChart ('claude');
+    const last = chart ().candles.at (-1)[4];
+    await view.frame.locator ('#alert-new').click ();
+    await priceInput (view).fill (String (Math.round (last + 100)));
+    assert.match (await request (view), /trades above/, 'while it is typed');
+    const next = chart ();
+    next.candles.at (-1)[4] = last + 500;
+    next.candles.at (-1)[2] = last + 600;
+    await view.setNow ({ 'structuredContent': next, 'content': [] });
+    await view.frame.waitForFunction ((now: string) => document.querySelector ('.goes p')?.textContent?.includes ('It is ' + now + ' now'), String (last + 500));
+    assert.match (await request (view), /trades below/);
+    await view.close ();
+});
+
+test ('M3: typed prices: thousands never start with a 0, and a doubtful one says how it was read', options, async () => {
+    const cases: [ string, string | undefined, string ][] = [
+        [ '0,612', '0.612', 'Read as 0.612' ], [ '0,65', '0.65', 'Read as 0.65' ], [ '1,234', '1234', 'Read as 1234' ], [ '90.000', '90', 'Read as 90' ],
+        [ '1.234,5', '1234.5', 'Read as 1234.5' ], [ '1.234.567', '1234567', 'Read as 1234567' ], [ '90,000.5', '90000.5', 'Read as 90000.5' ], [ '0.65', '0.65', '' ], [ '90 000', '90000', '' ],
+        [ '0', undefined, '' ], [ '-5', undefined, '' ], [ '1,23,4', undefined, '' ],
+    ];
+    const view = await openBook ('claude');
+    await view.frame.locator ('#alert-new').click ();
+    for (const [ typed, price, read ] of cases) {
+        await priceInput (view).fill (typed);
+        assert.equal (/trades (?:above|below) ([0-9.]+)\. /.exec (await request (view))?.[1], price, typed);
+        assert.equal (await view.frame.locator ('.alert-row small').textContent (), read, typed);
+    }
+    await view.close ();
+    const drawn = await openChart ('claude');
+    await drawn.frame.locator ('#alert-new').click ();
+    await priceInput (drawn).fill ('0,612');
+    assert.match (await request (drawn), /trades below 0\.612\. /);
+    await drawn.close ();
+});
+
+test ('M3: price board: another market forgets the side that was chosen for the first', options, async () => {
+    const view = await openTickers ('claude');
+    await view.frame.locator ('#alert-new').click ();
+    const market = view.frame.locator ('.alert-box select');
+    await market.selectOption ('BTC/USDT');
+    await view.frame.getByRole ('button', { 'name': 'Below' }).click ();
+    await priceInput (view).fill ('90000');
+    await market.selectOption ('ETH/USDT');
+    await priceInput (view).fill ('4000');
+    assert.match (await request (view), /ETH\/USDT on binance trades above 4000\./);
+    await view.close ();
+});
+
+test ('M3: panel: a fresh alert says where it stands, then looks again by itself until it is watched', options, async () => {
+    h.api.starting.add ('ETH/USDT');
+    h.api.starting.add ('BTC/USDT');
+    const made = await tool (url, 'legacy', 'create_alert', { 'kind': 'price', 'exchange': 'binance', 'symbol': 'ETH/USDT', 'condition': 'crosses_above', 'value': '4000' });
+    const nowhere = await openPanel ('claude', made.result);
+    assert.equal (await nowhere.frame.locator ('.state').first ().innerText (), 'Nowhere to send yet', 'not "No data"');
+    await nowhere.close ();
+    const view = await openPanel ('claude');
+    assert.equal (await view.frame.locator ('.state').first ().innerText (), 'Starting');
+    h.api.starting.clear ();
+    await view.frame.waitForFunction (() => document.querySelector ('.state')?.textContent === 'Watching', undefined, { 'timeout': 8000 });
+    const calls = view.calls.length;
+    await view.page.waitForTimeout (5500);
+    assert.equal (view.calls.length, calls, 'and then it stops');
+    await view.close ();
+});
+
+test ('M3: panel: a change that worked is shown even when the lists did not come with the answer', options, async () => {
+    const halfway = async (name: string, args: any) => {
+        h.api.refuseGets = args.action !== 'history';
+        const answer = await call (name, args);
+        h.api.refuseGets = false;
+        return answer;
+    };
+    const view = await openPanel ('claude', undefined, { 'call': halfway });
+    await key (view, 'pause:' + alertId).click ();
+    await status (view, 'Paused. The list could not be loaded again');
+    assert.equal (await view.frame.locator ('.state').first ().innerText (), 'Paused');
+    assert.equal (await key (view, 'pause:' + alertId).innerText (), 'Resume');
+    await key (view, 'pause:' + alertId).click ();
+    await status (view, 'Resumed. The list');
+    assert.equal (await key (view, 'pause:' + alertId).innerText (), 'Pause');
+    const place = [ ...h.api.owners[0].destinations.keys () ][0];
+    await key (view, 'remove:' + place).click ();
+    await key (view, 'remove:' + place + ':yes').click ();
+    await status (view, 'Removed. The list');
+    assert.equal (await key (view, 'remove:' + place).count (), 0);
+    await key (view, 'delete:' + alertId).click ();
+    await key (view, 'delete:' + alertId + ':yes').click ();
+    await status (view, 'Deleted. The list');
+    assert.equal (await key (view, 'delete:' + alertId).count (), 0);
+    assert.equal (h.api.owners[0].alerts.size, 0);
+    assert.deepEqual (view.errors, []);
+    await view.close ();
+});
+
+test ('M3: panel: the history of an open alert loads when the pass comes after the data', options, async () => {
+    const result = { ...await show () };
+    result.structuredContent.focus = alertId;
+    const { _meta } = result;
+    const view = await openPanel ('claude', { ...result, '_meta': undefined });
+    assert.match (await view.frame.locator ('.detail').innerText (), /Ask in the chat what fired/);
+    await view.frame.evaluate ((meta: any) => {
+        // what ChatGPT does: the _meta of the first answer is there a moment later
+        (window as any).openai = { 'toolResponseMetadata': meta };
+        window.dispatchEvent (new Event ('openai:set_globals'));
+    }, _meta);
+    await view.frame.waitForFunction (() => document.querySelector ('.detail')?.textContent?.includes ('It has not fired'));
+    await view.close ();
+});
+
+test ('M3: panel: an alert that was saved while its lists failed is not an empty panel', options, async () => {
+    h.api.refuseGets = true;
+    const made = await tool (url, 'legacy', 'create_alert', { 'alertsId': alertsId, 'kind': 'price', 'exchange': 'binance', 'symbol': 'ETH/USDT', 'condition': 'crosses_above', 'value': '4000' });
+    h.api.refuseGets = false;
+    const view = await openView (browser, panelHtml, {}, made.result, { 'kind': 'claude', call });
+    await view.frame.waitForFunction (() => document.body.innerText.includes ('The alert is saved'));
+    assert.doesNotMatch (await view.frame.locator ('body').innerText (), /No alerts/);
+    assert.deepEqual (view.errors, []);
+    await view.close ();
+});
+
+test ('M3: panel: after "Delete everything" and "Replace my ID" it names the connector\'s settings, and small print wraps', options, async () => {
+    const view = await openPanel ('claude', undefined, { 'width': 320, 'touch': true });
+    await view.frame.evaluate (() => {
+        const small = document.querySelector ('.row small') as any;
+        small.textContent = 'W'.repeat (200);
+    });
+    assert.ok (await view.frame.evaluate (() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), 'small print wraps');
+    await key (view, 'replace:ask').click ();
+    await key (view, 'replace').click ();
+    await view.frame.waitForSelector ('.notice textarea');
+    assert.match (await view.frame.locator ('.notice').innerText (), /settings of this connector, replace it there too/);
+    await key (view, 'everything:ask').click ();
+    await key (view, 'everything').click ();
+    await view.frame.waitForFunction (() => document.body.innerText.includes ('Everything was deleted'));
+    assert.match (await view.frame.locator ('.none').innerText (), /settings of this connector, remove it there first/);
+    await view.close ();
 });

@@ -75,6 +75,7 @@
         parts: [ alerts.field ('Price', alertInput) ],
         shape: function () { return 'level'; },
         text: alertRequest,
+        input: alertInput,
         hint: 'Press a level in the chart or the table, or type a price.',
         draw: function () {
             drawPlot ();

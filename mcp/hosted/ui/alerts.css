@@ -10,7 +10,7 @@ button.primary:hover:not(:disabled) { background: var(--alert); color: var(--ale
 button:focus-visible { outline-color: var(--alert); }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 36px; margin-bottom: 10px; }
 .title h1 { font-size: 17px; }
-small { display: block; font-size: 13px; color: var(--text-2); }
+small { display: block; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
 .row { border-top: 1px solid var(--border); padding: 11px 0; }
 .top { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px; align-items: center; }
 .name { font-weight: 600; overflow-wrap: anywhere; }

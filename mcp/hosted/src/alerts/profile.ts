@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { AccessClass } from '../../../ts/tools/access.js';
 import { HostedToolProfile, HOSTED_INSTRUCTIONS, HOSTED_TOOLS } from '../profile.js';
 import { ALERT_TOOLS } from './names.js';
@@ -9,6 +10,18 @@ export class AlertsToolProfile extends HostedToolProfile {
 
     allows (tool: string, access: AccessClass): boolean {
         return access === 'alerts' || super.allows (tool, access);
+    }
+
+    // many models fill every optional argument in, with "" when they have nothing to say: that is
+    // the same as leaving it out. The listed schema stays as it is
+    adjust (tool: string, config: any): any {
+        const adjusted = super.adjust (tool, config);
+        if (!ALERT_TOOLS.has (tool)) {
+            return adjusted;
+        }
+        const optional = new Set (Object.entries<z.ZodType> (adjusted.inputSchema.shape).filter (([ , item ]) => item.safeParse (undefined).success).map (([ key ]) => key));
+        const given = (args: unknown) => ((args === null || typeof args !== 'object') ? args : Object.fromEntries (Object.entries (args).filter (([ key, value ]) => !(optional.has (key) && typeof value === 'string' && value.trim () === ''))));
+        return { ...adjusted, 'inputSchema': z.preprocess (given, adjusted.inputSchema) };
     }
 
     status (): Record<string, any> {

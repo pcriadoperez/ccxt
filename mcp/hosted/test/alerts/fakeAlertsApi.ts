@@ -62,6 +62,8 @@ export class FakeAlertsApi {
     subscriptions = new Map<string, any> ();
     // switches
     loading = new Set<string> (); // exchanges that answer STILL_LOADING
+    starting = new Set<string> (); // markets without a first price yet
+    refuseGets = false; // the lists fail while changes work
     delayMs = 0;
     broken: 'no' | '500' | 'hang' | 'cut' = 'no';
     refuse: Refusal | undefined; // the next call gets this error
@@ -124,6 +126,9 @@ export class FakeAlertsApi {
                 const refusal = this.refuse;
                 this.refuse = undefined;
                 throw refusal;
+            }
+            if (this.refuseGets && seen.method === 'GET') {
+                throw new Refusal ('RATE_LIMITED', 'At most 60 calls a minute for one Alerts ID.', { 'retryAfterSeconds': 30 });
             }
             [ status, body ] = this.route (seen);
         } catch (error) {
@@ -213,9 +218,9 @@ export class FakeAlertsApi {
         const all = [ ...owner.destinations.values () ];
         const own = all.filter ((item) => (alert.channel === 'mcp_events') ? item.alertId === alert.id : (item.kind !== 'mcp' && (alert.destinationIds === null || alert.destinationIds.includes (item.id))));
         const ready = own.some ((item) => item.state === 'live');
-        const status = (alert.state === 'paused') ? 'Paused.' : ((ready ? '' : 'Nowhere to send to yet: add Telegram or a webhook. ') + 'Watching live. ' + alert.symbol + ' is ' + this.current (alert).value + '.');
+        const status = (alert.state === 'paused') ? 'Paused.' : ((ready ? '' : 'Nowhere to send to yet: add Telegram or a webhook. ') + (this.starting.has (alert.symbol) ? 'Starting to watch.' : 'Watching live. ' + alert.symbol + ' is ' + this.current (alert).value + '.'));
         const { destinationIds, ...rest } = alert;
-        return { ...rest, 'sentence': this.sentence (alert), status, 'delivery': ready ? 'ready' : 'waiting', 'allDestinations': destinationIds === null && alert.channel !== 'mcp_events', 'destinations': own.map ((item) => this.destination (item)), 'current': this.current (alert), 'feed': { 'mode': 'stream', 'delaySeconds': 0 }, 'expiresAt': new Date (this.now () + 30 * 86400000).toISOString () };
+        return { ...rest, 'sentence': this.sentence (alert), status, 'delivery': ready ? 'ready' : 'waiting', 'allDestinations': destinationIds === null && alert.channel !== 'mcp_events', 'destinations': own.map ((item) => this.destination (item)), 'current': this.current (alert), 'feed': { 'mode': this.starting.has (alert.symbol) ? 'unavailable' : 'stream', 'delaySeconds': 0 }, 'expiresAt': new Date (this.now () + 30 * 86400000).toISOString () };
     }
 
     private destination (item: any): any {
@@ -259,6 +264,9 @@ export class FakeAlertsApi {
             return this.internal (request);
         }
         const route = method + ' ' + path.replace ('/alerts/api/v1', '');
+        if (route === 'GET /catalog') {
+            return [ 200, { 'kinds': [], 'exchanges': [] } ];
+        }
         if (route === 'POST /ids') {
             const owner: Owner = { 'ref': randomUUID (), 'alertsId': newAlertsId (), 'version': 1, 'alerts': new Map (), 'destinations': new Map (), 'events': [], 'deliveries': [] };
             this.owners.push (owner);

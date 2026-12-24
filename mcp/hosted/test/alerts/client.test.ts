@@ -65,6 +65,7 @@ test ('M1 client: a slow service costs its own limit, and a write says that it m
     assert.ok (Date.now () - started < 1500);
     assert.doesNotMatch (read.message, /may have been saved/);
     assert.doesNotMatch ((await failure (make ().call ('POST', API + '/alerts/preview', { 'body': {} }))).message, /may have been saved/, 'a preview saves nothing');
+    assert.doesNotMatch ((await failure (make ().call ('POST', API + '/ids'))).message, /may have been saved/, 'there is no ID to look with');
     assert.match ((await failure (make ().call ('POST', API + '/alerts', { 'body': {} }))).message, /did not answer in time.*may have been saved.*show_alerts/);
 });
 
@@ -100,4 +101,57 @@ test ('M1 client: no error holds the address of the service, the key or the bear
             assert.equal (text.includes (secret), false, kind);
         }
     }
+});
+
+const as = (client: string, shared: 'client' | 'host', fn: () => Promise<any>, alertsId?: string) => runInCallScope ({ ...scope (new AbortController ().signal), 'alerts': { client, 'scope': shared, 'family': 'other', 'openai': false, 'internalTest': false, alertsId } }, fn);
+
+test ('M1 client: slow calls of one caller, or of many, leave room for everybody else', async () => {
+    api.delayMs = 400;
+    const client = make ({ 'timeoutMs': 3000 });
+    const outcome = async (call: Promise<any>) => /Too many alert calls/.test (String ((await Promise.allSettled ([ call ]) as any)[0].reason?.message)) ? 'refused' : 'sent';
+    const sent = async (calls: Promise<string>[]) => (await Promise.all (calls)).filter ((item) => item === 'sent').length;
+    const times = (count: number, make: (i: number) => Promise<string>) => Array.from ({ 'length': count }, (_, i) => make (i));
+    const slow = (key: string, shared: 'client' | 'host', bearer?: string, path = '/alerts/alr_1/test') => outcome (as (key, shared, () => client.call ('POST', API + path, { bearer, 'body': {} })));
+    // one address gets four, with as many IDs as it likes
+    const one = sent (times (16, (i) => slow ('a', 'client', 'al_' + i)));
+    // behind a shared address one ID gets four, and those without one only the overall limit of twelve
+    const person = sent (times (6, () => slow ('host', 'host', 'al_h')));
+    const nobody = sent (times (9, () => slow ('host', 'host', undefined, '/alerts/preview')));
+    const reads = sent (times (4, () => outcome (as ('b', 'client', () => client.call ('GET', API + '/alerts', { 'bearer': 'al_b' })))));
+    assert.deepEqual ([ await one, await person, await nobody, await reads ], [ 4, 4, 4, 4 ]);
+    for (const [ method, path, bearer ] of [ [ 'POST', API + '/alerts' ], [ 'PATCH', API + '/alerts/alr_1' ], [ 'POST', API + '/destinations' ], [ 'POST', '/internal/events/subscribe' ], [ 'POST', '/internal/events/poll' ], [ 'POST', '/internal/events/poll', 'al_c' ], [ 'DELETE', API + '/alerts/alr_1' ] ] as [ string, string, string? ][]) {
+        const quick = method === 'DELETE' || bearer !== undefined;
+        assert.equal (await sent (times (6, () => outcome (as ('c', 'client', () => client.call (method, path, { bearer, 'body': { 'name': 'x', 'arguments': {}, 'url': 'https://app.example.com/x', 'cursor': null } }))))), quick ? 6 : 4, method + ' ' + path);
+    }
+});
+
+test ('M1 client: a slow call is never the probe: it asks for something quick first', async () => {
+    const client = make ();
+    const slow = () => client.call ('POST', API + '/alerts/preview', { 'body': { 'kind': 'price', 'exchange': 'binance', 'symbol': 'BTC/USDT', 'condition': 'crosses_above', 'value': '1' } });
+    api.broken = '500';
+    for (let i = 0; i < 5; i++) {
+        await failure (slow ());
+    }
+    now += 10001;
+    api.requests = [];
+    await failure (slow ());
+    assert.deepEqual (api.requests.map ((request) => request.path), [ API + '/catalog' ]);
+    now += 10001;
+    api.broken = 'no';
+    api.delayMs = 100;
+    api.requests = [];
+    const waiting = slow ();
+    await new Promise ((resolve) => setTimeout (resolve, 150)); // the slow call itself is on its way
+    await client.call ('POST', API + '/ids');
+    await waiting;
+    assert.deepEqual (api.requests.map ((request) => request.path), [ API + '/catalog', API + '/alerts/preview', API + '/ids' ]);
+});
+
+test ('M2 client: a dead ID from the connector\'s settings says that only the settings can change it', async () => {
+    const dead = 'al_' + 'D'.repeat (32);
+    const refused = await as ('a', 'client', () => failure (make ().call ('GET', API + '/alerts', { 'bearer': dead })), dead);
+    assert.match (refused.message, /settings of this connector/);
+    assert.match (JSON.stringify (refused.envelope ()), /removed or replaced there/);
+    const typed = await as ('a', 'client', () => failure (make ().call ('GET', API + '/alerts', { 'bearer': dead })));
+    assert.match (JSON.stringify (typed.envelope ()), /ask the person for the full one/);
 });

@@ -79,7 +79,7 @@ export function registerPanelTool (server: McpServer, client: AlertsClient): voi
                 if (action === 'list') {
                     throw error;
                 }
-                panel = { 'structured': { 'view': 'alerts', 'ui': 'displayed' }, 'meta': {} };
+                panel = { 'structured': { 'view': 'alerts', 'ui': 'displayed', 'stale': true }, 'meta': {} };
             }
             Object.assign (panel.structured, redactDeep (compact (extra)));
             return ok ((made === undefined) ? { 'done': action } : { 'message': 'New Alerts ID ' + made + ' made. The old one no longer works.' });

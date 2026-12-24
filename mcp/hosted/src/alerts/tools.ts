@@ -12,8 +12,9 @@ import { isAlertsId, maskAlertsId } from './identity.js';
 // alerts service (its API is /alerts/api/v1); a tool turns one call into one or two requests and
 // says what to do next. Schemas are built once: registration runs on every request.
 //
-// What the model reads is always in `content`. structuredContent (the panel's data, addresses
-// already masked by the service) and _meta (the panel's pass) are for the view only.
+// What the model needs is always in `content`. structuredContent has the panel's data (addresses
+// already masked by the service) and, because some clients give the model that instead of the
+// text, everything the text says too. _meta (the panel's pass) is for the view only.
 
 const id = z.string ().optional ();
 const optional = z.string ().optional ();
@@ -218,18 +219,19 @@ export interface AlertTools {
 export function registerAlertTools (server: McpServer, ctx: ServerContext, { client, view }: AlertTools): void {
     const uiStatus = (request: any) => decideUiStatus (ctx.ui.policy, uiSupport (requestClientCapabilities (server, request)));
 
-    // the answer of a tool that opens the panel: the text is complete by itself, so a panel that
-    // cannot be filled (or a host without views) loses nothing
-    const withPanel = async (result: ToolResult, bearer: string, request: any, extra: Record<string, any> = {}): Promise<ToolResult> => {
+    // the answer of create_alert with the panel. A panel that cannot be filled (or a host without
+    // views) loses nothing of what the text says. extra: what the text says, and the alert to open
+    const withPanel = async (result: ToolResult, bearer: string, request: any, extra: Record<string, any>): Promise<ToolResult> => {
         const ui = uiStatus (request);
         if (!attachesView (ui) || (result as any).isError === true) {
             return result;
         }
+        const said = redactDeep (extra);
         try {
             const panel = await panelData (client, bearer, ui);
-            return { ...result, 'structuredContent': { ...panel.structured, ...extra }, '_meta': panel.meta } as ToolResult;
+            return { ...result, 'structuredContent': { ...panel.structured, ...said }, '_meta': panel.meta } as ToolResult;
         } catch (e) {
-            return { ...result, 'structuredContent': { 'view': 'alerts', ui, 'asOf': Date.now (), 'alerts': [], 'destinations': [], 'failed': true, ...extra } } as ToolResult;
+            return { ...result, 'structuredContent': { 'view': 'alerts', ui, 'asOf': Date.now (), 'failed': 'The alert is saved. The list of all alerts could not be loaded; show_alerts tries again.', ...said } } as ToolResult;
         }
     };
 
@@ -260,7 +262,7 @@ export function registerAlertTools (server: McpServer, ctx: ServerContext, { cli
     }, async (args: any, request: any) => {
         let bearer = '';
         let made: string | undefined;
-        let alertId: string | undefined;
+        let answer: Record<string, any> = {};
         const result = await run ({ 'tool': 'create_alert' }, async () => {
             if (args.alertsId === undefined && currentCallScope ()?.alerts?.alertsId === undefined) {
                 made = String ((await client.call ('POST', API + '/ids')).alertsId);
@@ -268,14 +270,14 @@ export function registerAlertTools (server: McpServer, ctx: ServerContext, { cli
             bearer = made ?? ownerOf (args.alertsId);
             try {
                 const { alert, existing } = await client.call ('POST', API + '/alerts', { bearer, 'body': { ...rule (args), 'note': args.note, 'destinationIds': args.destinationIds, 'previewId': args.previewId, 'origin': 'mcp' } });
-                alertId = alert.id;
                 const chatgpt = currentCallScope ()?.alerts?.family === 'chatgpt';
-                return ok (compact ({
+                answer = compact ({
                     'message': (made === undefined) ? undefined : 'New Alerts ID ' + made + ' made. Keep it. If you already have one, tell me and I will use that instead.' + (chatgpt ? ' A new chat needs it again, so you can ask ChatGPT to remember it.' : ''),
                     'existing': (existing === true) ? 'This rule was already saved; nothing was added.' : undefined,
                     'alert': alertForModel (alert),
                     'next': (alert.delivery === 'ready') ? 'Tell the person the rule, its status and when it ends.' : ASK_WHERE,
-                }));
+                });
+                return ok (answer);
             } catch (error) {
                 if (made === undefined || !(error instanceof AlertsApiError)) {
                     throw error;
@@ -289,7 +291,7 @@ export function registerAlertTools (server: McpServer, ctx: ServerContext, { cli
                 });
             }
         });
-        return withPanel (result, bearer, request, { 'focus': alertId });
+        return withPanel (result, bearer, request, { ...answer, 'focus': answer.alert?.alertId });
     });
 
     server.registerTool ('show_alerts', {
@@ -314,11 +316,11 @@ export function registerAlertTools (server: McpServer, ctx: ServerContext, { cli
                 alerts = first.alerts;
                 destinations = second.destinations;
             }
-            return ok (compact ({
-                'alerts': alerts.map (alertForModel),
-                'destinations': destinations.map (destinationForModel),
-                'next': (alerts.length === 0) ? 'No alerts yet. preview_alert checks a first one.' : ((destinations.length === 0) ? ASK_WHERE : undefined),
-            }));
+            const next = (alerts.length === 0) ? 'No alerts yet. preview_alert checks a first one.' : ((destinations.length === 0) ? ASK_WHERE : undefined);
+            if (panel !== undefined && next !== undefined) {
+                panel.structured['next'] = next;
+            }
+            return ok (compact ({ 'alerts': alerts.map (alertForModel), 'destinations': destinations.map (destinationForModel), next }));
         });
         return (panel === undefined) ? result : { ...result, 'structuredContent': panel.structured, '_meta': panel.meta } as ToolResult;
     });

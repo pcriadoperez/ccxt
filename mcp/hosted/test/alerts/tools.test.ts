@@ -124,7 +124,7 @@ for (const era of ERAS) {
             const refused = await tool (url, era, 'show_alerts', ('headers' in options) ? {} : { 'alertsId': stale }, options);
             assert.equal (refused.status, 200, 'never a 401: a client would look for a sign-in');
             assert.equal (refused.error.code, 'UNAUTHORIZED');
-            assert.match (refused.error.hint, /ask the person for the full one/);
+            assert.match (refused.error.hint, ('headers' in options) ? /removed or replaced there/ : /ask the person for the full one/);
         }
         const price = await tool (url, era, 'get_tickers', { 'exchange': 'alpha', 'symbols': [ 'BTC/USDT' ] }, bearer (stale));
         assert.equal (price.data[0].last, 100, 'prices keep working with a stale ID');
@@ -233,7 +233,7 @@ for (const era of ERAS) {
         assert.equal (structuredContent.id, alertsId.slice (0, 7) + '…' + alertsId.slice (-4));
         assert.deepEqual (Object.keys (_meta['ccxt/alerts']).sort (), [ 'expiresAt', 'pass' ]);
         assert.doesNotMatch (JSON.stringify (structuredContent), /alp_/);
-        assert.doesNotMatch (JSON.stringify ([ structuredContent, _meta ]), ID);
+        assert.doesNotMatch (JSON.stringify (_meta), ID);
         let pass = _meta['ccxt/alerts'].pass;
         const panel = async (args: any) => {
             const answer = await tool (url, era, 'alerts_panel', { pass, ...args });
@@ -300,3 +300,60 @@ test ('M1: the instructions offer alerts early and still send trading to the loc
     assert.match (start, /local CCXT MCP server/);
     assert.doesNotMatch (result.instructions, /read-only/);
 });
+
+for (const era of ERAS) {
+    test ('M2: (' + era + ') a client that gives the model structuredContent instead of the text loses nothing', async () => {
+        const created = await tool (url, era, 'create_alert', { ...RULE, 'note': 'mine' });
+        const seen = created.result.structuredContent;
+        assert.equal (JSON.stringify (seen).match (ID)?.length, 1, 'the full ID, exactly once');
+        assert.equal (created.text.match (ID)?.length, 1);
+        for (const field of [ 'message', 'alert', 'next' ]) {
+            assert.deepEqual (seen[field], created.data[field], field);
+        }
+        const alertsId = created.text.match (ID)?.[0] as string;
+        const again = await tool (url, era, 'create_alert', { alertsId, ...RULE });
+        assert.match (again.result.structuredContent.existing, /already saved/);
+        assert.equal (JSON.stringify (again.result).match (ID), null);
+        const shown = await tool (url, era, 'show_alerts', { alertsId });
+        assert.equal (shown.result.structuredContent.next, shown.data.next);
+        assert.equal (JSON.stringify (shown.result).match (ID), null);
+        // the alert is saved, its lists fail
+        h.api.refuseGets = true;
+        const alone = await tool (url, era, 'create_alert', { ...RULE, 'value': '130000' });
+        h.api.refuseGets = false;
+        const rest = alone.result.structuredContent;
+        assert.equal (rest.alerts, undefined, 'a list that is not there is not an empty one');
+        assert.match (rest.failed, /could not be loaded/);
+        assert.equal (rest.alert.alertId, alone.data.alert.alertId);
+        assert.equal (JSON.stringify (rest).match (ID)?.length, 1);
+        // every other tool has the text only
+        for (const [ name, args ] of [ [ 'preview_alert', RULE ], [ 'get_alert_events', { alertsId } ], [ 'update_alert', { alertsId, 'alertId': created.data.alert.alertId, 'note': 'x' } ], [ 'test_alert', { alertsId, 'alertId': created.data.alert.alertId } ], [ 'add_alert_destination', { alertsId, 'type': 'telegram' } ], [ 'delete_alert', { alertsId, 'alertId': created.data.alert.alertId } ], [ 'show_alerts', {} ] ] as const) {
+            assert.equal ((await tool (url, era, name, args)).result.structuredContent, undefined, name);
+        }
+    });
+
+    test ('M1: (' + era + ') optional arguments that are empty are the same as left out, in every alert tool', async () => {
+        const preview = await tool (url, era, 'preview_alert', { ...RULE, 'window': '', 'fire': '', 'cooldown': ' ', 'context': '' });
+        assert.match (preview.data.sentence, /at most once an hour/);
+        const created = await tool (url, era, 'create_alert', { ...RULE, 'alertsId': '', 'window': '', 'fire': '', 'cooldown': '', 'note': '', 'previewId': '' });
+        const alertsId = created.text.match (ID)?.[0] as string;
+        const { alertId } = created.data.alert;
+        assert.deepEqual (Object.keys (h.api.calls ('POST', /\/alerts$/)[0].body).sort (), [ ...Object.keys (RULE), 'origin' ].sort ());
+        await tool (url, era, 'update_alert', { alertsId, alertId, 'value': '110000', 'note': '', 'condition': '', 'window': '', 'fire': '', 'cooldown': '' });
+        assert.deepEqual (h.api.calls ('PATCH', /alerts/)[0].body, { 'value': '110000' });
+        assert.equal ((await tool (url, era, 'add_alert_destination', { alertsId, 'type': 'telegram', 'url': '', 'label': '' })).error, undefined);
+        assert.deepEqual (h.api.calls ('POST', /destinations$/)[0].body, { 'kind': 'telegram' });
+        assert.equal ((await tool (url, era, 'test_alert', { alertsId, alertId, 'destinationId': '' })).error, undefined);
+        assert.equal ((await tool (url, era, 'test_alert', { alertsId, 'alertId': '', 'destinationId': '' })).error.code, 'BAD_REQUEST');
+        await tool (url, era, 'get_alert_events', { alertsId, 'since': '', 'after': '', 'alertId': '' });
+        assert.deepEqual (h.api.calls ('GET', /events$/)[0].query, { 'since': '24h' });
+        const mine = bearer (alertsId);
+        assert.equal ((await tool (url, era, 'show_alerts', { 'alertsId': '' }, mine)).data.alerts.length, 1);
+        const pass = created.result._meta['ccxt/alerts'].pass;
+        assert.equal ((await tool (url, era, 'alerts_panel', { 'action': 'list', pass, 'id': '' })).error, undefined);
+        for (const [ name, args ] of [ [ 'delete_alert', { 'alertsId': '', 'alertId': 'alr_1' } ], [ 'remove_alert_destination', { 'alertsId': '', 'destinationId': 'dst_1' } ] ] as const) {
+            assert.equal ((await tool (url, era, name, args, mine)).error.code, 'NOT_FOUND', name);
+        }
+        assert.match ((await tool (url, era, 'preview_alert', { ...RULE, 'symbol': '' })).error.code, /UNKNOWN_SYMBOL/, 'what is required stays as it came');
+    });
+}

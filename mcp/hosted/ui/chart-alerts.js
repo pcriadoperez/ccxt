@@ -95,6 +95,8 @@
             group.appendChild (note);
             svg.appendChild (group);
         });
+        // the price of now moved, and with it perhaps the side of the line it is on
+        alertBox.write ();
     }
 
     function alertDraw (keepInputs) {
@@ -107,10 +109,12 @@
         alertPrices[alertMode].forEach (function (price, index) {
             var input = alerts.priceInput ();
             input.value = alerts.plain (price);
-            input.addEventListener ('change', function () {
+            // the request shows how a price is read while it is typed; the field, once it is done
+            input.addEventListener ('input', function () {
                 alertPrices[alertMode][index] = alerts.typed (input.value) || alertPrices[alertMode][index];
-                alertBox.refresh ();
+                alertBox.refresh (true);
             });
+            input.addEventListener ('change', function () { alertBox.refresh (); });
             alertInputs.appendChild (alerts.field ((alertMode === 'level') ? 'Price' : (index ? 'Lower' : 'Upper'), input));
         });
     }

@@ -67,6 +67,7 @@
     function alertPick (key, byKeyboard) {
         if (key !== alertKey) {
             alertKey = key;
+            alertSide = '';
             alertInput.value = '';
         }
         alertBox.refresh ();
@@ -92,6 +93,7 @@
         parts: [ alertField, alertSides.node, alerts.field ('Price', alertInput) ],
         shape: function () { return 'level'; },
         text: alertRequest,
+        input: alertInput,
         hint: 'Press a row or choose a market, then type a price.',
         draw: syncAlert,
         reset: function () {

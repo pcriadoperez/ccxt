@@ -45,6 +45,11 @@ export interface CallOptions {
 
 const BREAKER_FAILURES = 5; // in a row
 const BREAKER_OPEN_MS = 10000;
+// calls that may wait for someone else's server or for an exchange: a test, a destination, a
+// callback, a rule. They get three quarters of the places and one caller four, so nobody can
+// close the alert tools for everybody by being slow
+const SLOW_CALL = /\/(?:test|preview|destinations|alerts|events\/subscribe|events\/poll)$/;
+const SLOW_PER_CALLER = 4;
 export const API = '/alerts/api/v1';
 
 const HINTS: Record<string, string> = {
@@ -55,14 +60,30 @@ const HINTS: Record<string, string> = {
     'UNAUTHORIZED': 'this Alerts ID is not known: ask the person for the full one (a masked one with "…" does not work). If they have none, create_alert without alertsId makes one',
     'ALERTS_ID_NEEDED': 'ask the person for their Alerts ID (it starts with al_). If they have none, create_alert makes one',
 };
+const HEADER_HINT = 'tell the person: it is sent with every call from this connector\'s settings (its Authorization header), so it has to be removed or replaced there. Nothing in the chat can change it. Without it, create_alert makes a new one';
 const RETRYABLE = new Set ([ 'STILL_LOADING', 'EXCHANGE_BUSY', 'FEED_UNAVAILABLE', 'RATE_LIMITED', 'UNAVAILABLE' ]);
 
-export function apiError (code: string, message?: string, extra: { retryAfterSeconds?: number, details?: ErrorDetails } = {}): AlertsApiError {
+export function apiError (code: string, message?: string, extra: { retryAfterSeconds?: number, hint?: string, details?: ErrorDetails } = {}): AlertsApiError {
     return new AlertsApiError (code, message ?? HINTS[code] ?? code, { 'retryable': RETRYABLE.has (code), 'hint': HINTS[code] ?? '', ...extra });
 }
 
 function text (value: unknown): string | undefined {
     return (typeof value === 'string' && value.length > 0) ? value : undefined;
+}
+
+const ANYONE = '';
+
+// Who a slow call counts for: the client's hash or, behind an address that all users of an app
+// share, the person's own ID. Those without one share only the overall limit, because four for
+// all of ChatGPT would be too few. undefined: not a slow call
+function slowCaller (method: string, path: string, options: CallOptions): string | undefined {
+    // a poll of a person's own events only reads; any other may start a rule
+    const reads = path.endsWith ('/poll') && options.bearer !== undefined;
+    if (method !== 'PATCH' && (method !== 'POST' || !SLOW_CALL.test (path) || reads)) {
+        return undefined;
+    }
+    const caller = currentCallScope ()?.alerts;
+    return ((caller?.scope === 'host') ? options.bearer : caller?.client) ?? ANYONE;
 }
 
 export class AlertsClient {
@@ -72,6 +93,7 @@ export class AlertsClient {
     private failures = 0;
     private openUntil = 0;
     private probing = false;
+    private slow = new Map<string, number> (); // slow calls that run now, by caller
 
     constructor (options: AlertsClientOptions) {
         this.options = options;
@@ -79,30 +101,59 @@ export class AlertsClient {
     }
 
     async call<T = any> (method: string, path: string, options: CallOptions = {}): Promise<T> {
-        const probe = this.admit ();
+        const caller = slowCaller (method, path, options);
+        const probe = this.admit (caller);
         this.running += 1;
+        if (caller !== undefined) {
+            this.slow.set (caller, (this.slow.get (caller) ?? 0) + 1);
+        }
         try {
+            if (probe && caller !== undefined) {
+                await this.recover ();
+                this.probing = false;
+            }
             return await this.send (method, path, options);
         } finally {
             this.running -= 1;
+            if (caller !== undefined) {
+                this.slow.set (caller, (this.slow.get (caller) ?? 1) - 1);
+                if (this.slow.get (caller) === 0) {
+                    this.slow.delete (caller);
+                }
+            }
             if (probe) {
                 this.probing = false;
             }
         }
     }
 
-    // refuses at once while the service is down or 16 calls already wait for it, so a hung
-    // service cannot take the slots market data needs. True when this call is the one probe
-    private admit (): boolean {
+    // refuses at once while the service is down or all places are taken, so a hung service
+    // cannot take what market data needs. True when this call is the one probe
+    private admit (caller: string | undefined): boolean {
         const wait = this.openUntil - this.now ();
         if (wait > 0) {
             throw apiError ('UNAVAILABLE', 'Alerts are not available right now. Saved alerts are not lost.', { 'retryAfterSeconds': Math.ceil (wait / 1000) });
         }
-        if (this.running >= this.options.maxConcurrent || this.probing) {
+        const slow = [ ...this.slow.values () ].reduce ((sum, count) => sum + count, 0);
+        const tooSlow = caller !== undefined && (slow >= Math.ceil (this.options.maxConcurrent * 3 / 4) || (caller !== ANYONE && (this.slow.get (caller) ?? 0) >= SLOW_PER_CALLER));
+        if (this.running >= this.options.maxConcurrent || this.probing || tooSlow) {
             throw apiError ('UNAVAILABLE', 'Too many alert calls at once on this shared server.', { 'retryAfterSeconds': 2 });
         }
         this.probing = this.failures >= BREAKER_FAILURES;
         return this.probing;
+    }
+
+    // Everybody waits for the probe, so a slow call never is one: it asks for the catalog first.
+    // That shows only that the service answers, so the next failure closes the breaker again
+    private async recover (): Promise<void> {
+        try {
+            await this.send ('GET', API + '/catalog', {});
+        } catch (error) {
+            if (this.failures >= BREAKER_FAILURES) {
+                throw error;
+            }
+        }
+        this.failures = BREAKER_FAILURES - 1;
     }
 
     private failed (): void {
@@ -149,7 +200,7 @@ export class AlertsClient {
             }
             const late = timeout.aborted || scope?.signal.aborted === true;
             const what = late ? 'The alerts service did not answer in time.' : 'The alerts service cannot be reached.';
-            const changes = method !== 'GET' && path.startsWith (API) && !path.endsWith ('/preview');
+            const changes = method !== 'GET' && path.startsWith (API) && !path.endsWith ('/preview') && path !== API + '/ids';
             const doubt = changes ? ' The change may have been saved: look with show_alerts before trying again.' : '';
             throw apiError ('UNAVAILABLE', what + doubt, { 'retryAfterSeconds': 5 });
         }
@@ -162,6 +213,9 @@ export class AlertsClient {
             return payload;
         }
         const error = payload?.error ?? {};
+        if (error.code === 'UNAUTHORIZED' && options.bearer !== undefined && options.bearer === caller?.alertsId) {
+            throw apiError ('UNAUTHORIZED', 'The Alerts ID in the settings of this connector is not valid. It may have been replaced or deleted.', { 'hint': HEADER_HINT });
+        }
         throw apiError (text (error.code) ?? 'UNAVAILABLE', text (error.message) ?? 'The alerts service answered with an error.', {
             'retryAfterSeconds': (typeof error.retryAfterSeconds === 'number') ? error.retryAfterSeconds : undefined,
             'details': { 'field': text (error.field), 'suggestions': Array.isArray (error.suggestions) ? error.suggestions.map (String) : undefined, 'reason': text (error.reason) },
