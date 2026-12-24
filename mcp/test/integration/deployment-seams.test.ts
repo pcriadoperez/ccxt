@@ -131,7 +131,7 @@ test ('seams: UNKNOWN_EXCHANGE points to the local server only on the hosted dep
 
 test ('seams: extend adds a deployment\'s own tool, which the profile classifies and allows, behind the credential guard', async () => {
     const extend: BuildServerOptions['extend'] = (server, ctx) => {
-        server.registerTool ('own_tool', { 'title': 'Own', 'description': 'own', 'inputSchema': z.object ({ 'text': z.string () }), 'annotations': {} }, async (args: any) => ({ 'content': [ { 'type': 'text' as const, 'text': JSON.stringify ({ 'ok': true, 'data': args.text + ' ' + ctx.era }) } ] }));
+        server.registerTool ('own_tool', { 'title': 'Own', 'description': 'own', 'inputSchema': z.looseObject ({ 'text': z.string () }), 'annotations': {} }, async (args: any) => ({ 'content': [ { 'type': 'text' as const, 'text': JSON.stringify ({ 'ok': true, 'data': args.text + ' ' + ctx.era }) } ] }));
     };
     const seen: string[] = [];
     const profile: ToolProfile = {

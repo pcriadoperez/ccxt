@@ -1,11 +1,11 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { startAlertsHarness, send, tool, bearer, ERAS, ID, type AlertsHarness } from './helpers.js';
-import { FakeAlertsApi } from './fakeAlertsApi.js';
 import { ALERT_TOOLS } from '../../src/alerts/names.js';
 import { TASK_PROMPTS } from '../../src/alerts/tools.js';
 import { startForCapture } from './capture.js';
-import { SERVICE_KEY } from './fakeAlertsApi.js';
+import { FakeAlertsApi, SERVICE_KEY } from './fakeAlertsApi.js';
 
 const RULE = { 'kind': 'price', 'exchange': 'binance', 'symbol': 'BTC/USDT', 'condition': 'crosses_above', 'value': '100000' };
 let h: AlertsHarness;
@@ -279,6 +279,14 @@ test ('M4: with analytics on the whole list stays under the sizes hosts cut at',
     } finally {
         await close ();
     }
+});
+
+test ('M1: listing/ANNOTATIONS.alerts.md says what tools/list says', async () => {
+    const table = fs.readFileSync (new URL ('../../listing/ANNOTATIONS.alerts.md', import.meta.url), 'utf8');
+    const rows = [ ...table.matchAll (/^\| `([a-z_]+)` \| (true|false) \| (true|false) \| (true|false) \| .{20,} \|$/gm) ].map ((row) => row.slice (1, 5));
+    const { result } = await send (url, 'modern', 'tools/list');
+    const listed = result.tools.filter ((item: any) => ALERT_TOOLS.has (item.name)).map ((item: any) => [ item.name, String (item.annotations.readOnlyHint), String (item.annotations.destructiveHint), String (item.annotations.openWorldHint) ]);
+    assert.deepEqual (rows.sort (), listed.sort ());
 });
 
 test ('M1: the instructions offer alerts early and still send trading to the local server', async () => {

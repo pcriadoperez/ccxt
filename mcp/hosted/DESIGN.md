@@ -92,6 +92,17 @@ The three views update themselves while they are on screen (phase 1: polling; a 
 - **Cost model.** A poll served from a stream is a map lookup: no upstream request, no cache entry. Upstream cost grows with distinct markets on screen, not with viewers: N viewers of one chart are one subscription. REST fallback costs at most one request per cache TTL per distinct argument set, shared by everyone, and the hub always uses the same argument set per market: a chart fallback fetches the latest 200 candles whatever `since` the view sent (filtered locally), an order book 100 levels whatever its depth.
 - **Telemetry.** `live_update` successes are sampled at `LIVE_TELEMETRY_SAMPLE_RATE` (default 1%), errors always kept; its request log lines are debug (except failures not caused by this server's own budgets), and the hub logs one stats line per `LIVE_STATS_INTERVAL_MS` (streams per exchange, abandoned subscriptions, polls by source, failed and refused polls, fallbacks). Its counters are totals since the process started; the `*_delta` fields are since the previous line.
 
+## Market alerts
+
+Off unless `ALERTS_TOOLS` or `ALERTS_EVENTS` is on (`src/alerts/config.ts`). Off means the bytes of before: `test/alerts/off.test.ts` compares every kind of answer, in both protocol eras and with analytics on and off, with answers recorded before this code existed.
+
+- **Where things are.** `src/alerts/` holds the tools, the events handlers and the HTTP client of the alerts service; `ui/` holds the panel and the chart's button. The service owns rules, sentences, limits, destinations and sending. Two seams in `mcp/ts` carry it: `BuildServerOptions.extend` adds tools, resources and handlers to a server, and `ToolProfile.classify` gives them an access class. `mcp/ts/ui` is not touched, because its files are published with the local server and any edit changes every deployment's `tools/list`; the chart gets its button while it is rendered (`src/alerts/views.ts`).
+- **Identity.** One Alerts ID (`al_...`) manages a person's alerts. It comes as a tool argument, which wins, or as `Authorization: Bearer`. Only its shape is checked here; the service judges it when an alert tool or an `events/*` call uses it. No answer is ever a 401 or 403, because clients read those as "this server wants a sign-in". The full ID is in `content` once, in the answer that made or replaced it.
+- **The panel** never holds the ID. `show_alerts` and `create_alert` put a pass (short-lived, made by the service) in the result's `_meta`, and `alerts_panel`, a tool only the panel calls, acts with it. Without a pass the buttons write the request into the chat.
+- **The chart button** saves nothing. It sends a request to the chat, or shows the text to copy where an app takes no messages.
+- **MCP Events** by webhook and poll, on 2026-07-28 and on the older era, where ChatGPT may arrive. `Mcp-Name` is required on `events/subscribe`, `unsubscribe` and `poll` as the standard says, except when it is missing from clients known to leave it out.
+- **Telemetry** of the alert tools is an allowlist of plain words (kind, exchange, condition, window, cooldown): no response sample, no error text, no intent.
+
 ## Observability
 
 - **PostHog MCP analytics** (`@posthog/mcp`, version pinned while the product is in beta), instrumenting each per-request server. EU host. The project token comes from the environment and is never committed.

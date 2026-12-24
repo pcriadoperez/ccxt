@@ -149,7 +149,8 @@ export class AlertsClient {
             }
             const late = timeout.aborted || scope?.signal.aborted === true;
             const what = late ? 'The alerts service did not answer in time.' : 'The alerts service cannot be reached.';
-            const doubt = (method === 'GET') ? '' : ' The change may have been saved: look with show_alerts before trying again.';
+            const changes = method !== 'GET' && path.startsWith (API) && !path.endsWith ('/preview');
+            const doubt = changes ? ' The change may have been saved: look with show_alerts before trying again.' : '';
             throw apiError ('UNAVAILABLE', what + doubt, { 'retryAfterSeconds': 5 });
         }
         if (response.status >= 500) {

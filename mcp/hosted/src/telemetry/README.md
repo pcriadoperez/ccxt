@@ -127,6 +127,8 @@ Its `distinct_id` is a random id made for that view on screen; it is not stored 
    - nesting at 6 levels;
    - the whole value at 2 KB. Past that, only its size and a 2 KB prefix of the already-cleaned JSON are sent.
 
+**The alert tools** (`ALERTS_TOOLS=on`) are about one person's own data, so nothing of the above is sent for them. Their `$mcp_parameters` hold only `kind`, `exchange`, `condition`, `window`, `fire`, `cooldown`, the destination `type` and the panel's `action`; there is no `$mcp_response` and no `$mcp_intent`, and an error's text is replaced by its code. Alerts IDs, panel passes and webhook secrets (`al_`, `alp_`, `whsec_`) are redacted in every other text too. While an alerts flag is on, every event and request line of a deployment whose `DEPLOYMENT_ENV` is not `production` carries `internal_test: true`.
+
 The hosted server also rejects unknown arguments, so a credential sent as an argument fails validation and is never used. It is still redacted from the analytics of that failed call.
 
 ### Errors
