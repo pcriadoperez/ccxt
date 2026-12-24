@@ -44,10 +44,7 @@ class OrderBookSide extends \ArrayObject implements \JsonSerializable {
                 $row[1] = $size;
                 $this[$index] = $row;
             } else {
-                array_splice($this->index, $index, 0, $index_price);
-                $tmp = $this->exchangeArray(tmp);
-                array_splice($tmp, $index, 0, array($delta));
-                $this->exchangeArray($tmp);
+                $this->insertRow($index, $index_price, $delta);
             }
         } elseif ($index < count($this->index) && $this->index[$index] === $index_price) {
             // delete from index and self
@@ -61,6 +58,19 @@ class OrderBookSide extends \ArrayObject implements \JsonSerializable {
 
     public function store($price, $size, $id = null) {
         $this->storeArray(array($price, $size));
+    }
+
+    protected function insertRow($index, $index_price, $delta) {
+        if ($index === count($this->index)) {
+            // a sorted snapshot only ever appends, splicing would copy the whole side for every row
+            $this->index[] = $index_price;
+            $this[] = $delta;
+        } else {
+            array_splice($this->index, $index, 0, $index_price);
+            $tmp = $this->exchangeArray(tmp);
+            array_splice($tmp, $index, 0, array($delta));
+            $this->exchangeArray($tmp);
+        }
     }
 
     protected function assertIndexAligned() {
@@ -131,10 +141,7 @@ class CountedOrderBookSide extends OrderBookSide {
                 $row[2] = $count;
                 $this[$index] = $row;
             } else {
-                array_splice($this->index, $index, 0, $index_price);
-                $tmp = $this->exchangeArray(tmp);
-                array_splice($tmp, $index, 0, array($delta));
-                $this->exchangeArray($tmp);
+                $this->insertRow($index, $index_price, $delta);
             }
         } elseif ($index < count($this->index) && $this->index[$index] === $index_price) {
             // delete from index and self
@@ -227,10 +234,7 @@ class IndexedOrderBookSide extends OrderBookSide {
             while (array_key_exists($index, $this->index) && $this->index[$index] == $index_price && $this[$index][2] < $id) {
                 $index++;
             }
-            array_splice($this->index, $index, 0, $index_price);
-            $tmp = $this->exchangeArray(tmp);
-            array_splice($tmp, $index, 0, array($delta));
-            $this->exchangeArray($tmp);
+            $this->insertRow($index, $index_price, $delta);
             $this->assertIndexAligned();
         } else if (array_key_exists($id, $this->hashmap)) {
             $old_price = $this->hashmap[$id];

@@ -57,6 +57,21 @@ function shiftRowsDown (self: Array<any>, index: Int): void {
     self.pop ();
 }
 
+/**
+ * Copy the price index into a larger one, free slots hold Number.MAX_VALUE.
+ *
+ * @param index the full price index
+ * @param size slots in the new index
+ */
+function growIndex (index: Float64Array, size: number): Float64Array {
+    const grown = new Float64Array (size).fill (Number.MAX_VALUE, index.length)
+    grown.set (index)
+    return grown
+}
+
+// index slots past the last row all hold Number.MAX_VALUE, so inserting or
+// removing a row only has to move the slots of the rows, not the free ones
+
 const SIZE = 1024
 const SEED = new Float64Array (new Array (SIZE).fill (Number.MAX_VALUE))
 
@@ -103,20 +118,17 @@ class OrderBookSide extends Array implements IOrderBookSide<any> {
             if (this.index[index] === index_price) {
                 this[index][1] = size
             } else {
-                this.index.copyWithin (index + 1, index, this.index.length)
+                this.index.copyWithin (index + 1, index, this.length)
                 this.index[index] = index_price
                 shiftRowsUp (this, index)
                 this[index] = delta
                 // in the rare case of very large orderbooks being sent
                 if (this.length > this.index.length - 1) {
-                    const existing = Array.from (this.index)
-                    existing.length = this.length * 2
-                    existing.fill (Number.MAX_VALUE, this.index.length)
-                    this.index = new Float64Array (existing)
+                    this.index = growIndex (this.index, this.length * 2)
                 }
             }
         } else if (this.index[index] === index_price) {
-            this.index.copyWithin (index, index + 1, this.index.length)
+            this.index.copyWithin (index, index + 1, this.length)
             this.index[this.length - 1] = Number.MAX_VALUE
             shiftRowsDown (this, index)
         }
@@ -169,20 +181,17 @@ class CountedOrderBookSide extends OrderBookSide {
                 entry[1] = size
                 entry[2] = count
             } else {
-                this.index.copyWithin (index + 1, index, this.index.length)
+                this.index.copyWithin (index + 1, index, this.length)
                 this.index[index] = index_price
                 shiftRowsUp (this, index)
                 this[index] = delta
                 // in the rare case of very large orderbooks being sent
                 if (this.length > this.index.length - 1) {
-                    const existing = Array.from (this.index)
-                    existing.length = this.length * 2
-                    existing.fill (Number.MAX_VALUE, this.index.length)
-                    this.index = new Float64Array (existing)
+                    this.index = growIndex (this.index, this.length * 2)
                 }
             }
         } else if (this.index[index] === index_price) {
-            this.index.copyWithin (index, index + 1, this.index.length)
+            this.index.copyWithin (index, index + 1, this.length)
             this.index[this.length - 1] = Number.MAX_VALUE
             shiftRowsDown (this, index)
         }
@@ -272,7 +281,7 @@ class IndexedOrderBookSide extends Array implements IOrderBookSide<any> {
                         old_index++
                     }
                     if (old_index < this.length) {
-                        this.index.copyWithin (old_index, old_index + 1, this.index.length)
+                        this.index.copyWithin (old_index, old_index + 1, this.length)
                         this.index[this.length - 1] = Number.MAX_VALUE
                         shiftRowsDown (this, old_index)
                     }
@@ -287,16 +296,13 @@ class IndexedOrderBookSide extends Array implements IOrderBookSide<any> {
                 index++
             }
             // insert new price level into index
-            this.index.copyWithin (index + 1, index, this.index.length)
+            this.index.copyWithin (index + 1, index, this.length)
             this.index[index] = index_price
             shiftRowsUp (this, index)
             this[index] = delta
             // in the rare case of very large orderbooks being sent
             if (this.length > this.index.length - 1) {
-                const existing = Array.from (this.index)
-                existing.length = this.length * 2
-                existing.fill (Number.MAX_VALUE, this.index.length)
-                this.index = new Float64Array (existing)
+                this.index = growIndex (this.index, this.length * 2)
             }
         } else if (this.hashmap.has (id)) {
             const old_price = this.hashmap.get (id)
@@ -305,7 +311,7 @@ class IndexedOrderBookSide extends Array implements IOrderBookSide<any> {
                 index++
             }
             if (index < this.length) {
-                this.index.copyWithin (index, index + 1, this.index.length)
+                this.index.copyWithin (index, index + 1, this.length)
                 this.index[this.length - 1] = Number.MAX_VALUE
                 shiftRowsDown (this, index)
             }

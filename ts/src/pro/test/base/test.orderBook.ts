@@ -348,6 +348,41 @@ function testWsOrderBook () {
 
     // --------------------------------------------------------------------------------------------------------------------
 
+    // rows appended after the last one, removed, trimmed and inserted in between
+    // have to stay sorted, also past the 1024 rows that the js index starts with
+    const longBids: number[][] = [];
+    const longAsks: number[][] = [];
+    for (let i = 0; i < 1500; i++) {
+        longBids.push ([ 5000 - i, 1 ]);
+        longAsks.push ([ 5001 + i, 1 ]);
+    }
+    const longBook = new OrderBook ({ 'bids': longBids, 'asks': longAsks }, 1400);
+    const longBookBids = longBook['bids'];
+    const longBookAsks = longBook['asks'];
+    longBook.limit ();
+    assert (longBookBids.length === 1400);
+    assert (longBookAsks.length === 1400);
+    longBookBids.storeArray ([ 3601, 0 ]); // the last row
+    longBookAsks.storeArray ([ 6400, 0 ]);
+    longBookBids.storeArray ([ 3000, 2 ]); // a new last row
+    longBookAsks.storeArray ([ 7000, 2 ]);
+    longBookBids.storeArray ([ 4999.5, 3 ]); // in between
+    longBookAsks.storeArray ([ 5001.5, 3 ]);
+    longBookBids.storeArray ([ 5000, 0 ]); // the first row
+    longBookAsks.storeArray ([ 5001, 0 ]);
+    assert (longBookBids.length === 1400);
+    assert (longBookAsks.length === 1400);
+    assert (longBookBids[0][0] === 4999.5);
+    assert (longBookAsks[0][0] === 5001.5);
+    assert (longBookBids[1399][0] === 3000);
+    assert (longBookAsks[1399][0] === 7000);
+    for (let i = 1; i < 1399; i++) {
+        assert (longBookBids[i][0] === 5000 - i);
+        assert (longBookAsks[i][0] === 5001 + i);
+    }
+
+    // --------------------------------------------------------------------------------------------------------------------
+
     // let incrementalOrderBook = new IncrementalOrderBook (incrementalOrderBookInput);
     // const limitedIncrementalOrderBook = new IncrementalOrderBook (incrementalOrderBookInput, 5);
     // incrementalOrderBook.limit ();
