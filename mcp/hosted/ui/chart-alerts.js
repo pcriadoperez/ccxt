@@ -80,6 +80,8 @@
         }
         var svg = layout.svg;
         var width = layout.step * layout.count;
+        var gutter = svg.viewBox.baseVal.width - width - 4;
+        var axis = Array.prototype.filter.call (svg.querySelectorAll ('text'), function (text) { return Number (text.getAttribute ('x')) === width + 8; });
         var now = alertLast ();
         alertPrices[alertMode].forEach (function (price, index) {
             var y = Math.max (PAD_TOP, Math.min (PAD_TOP + PRICE_HEIGHT, layout.y (price)));
@@ -88,7 +90,12 @@
             group.appendChild (app.svg ('line', { 'class': 'alert-line', x1: 0, x2: width, y1: y, y2: y }));
             group.appendChild (app.svg ('circle', { 'class': 'alert-knob', cx: width - 24, cy: y, r: 8 }));
             var label = alertLabel (price);
-            group.appendChild (app.svg ('rect', { 'class': 'alert-pill', x: width + 2, y: y - 10, width: Math.max (label.length * 6.8 + 12, 50), height: 20, rx: 4 }));
+            axis.forEach (function (text) {
+                if (Math.abs (Number (text.getAttribute ('y')) - 4 - y) < 17) {
+                    text.setAttribute ('visibility', 'hidden');
+                }
+            });
+            group.appendChild (app.svg ('rect', { 'class': 'alert-pill', x: width + 2, y: y - 10, width: Math.max (gutter, label.length * 6.8 + 12), height: 20, rx: 4 }));
             var text = app.svg ('text', { 'class': 'alert-pill-text', x: width + 8, y: y + 4 });
             text.textContent = label;
             group.appendChild (text);

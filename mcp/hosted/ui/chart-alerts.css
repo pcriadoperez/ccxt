@@ -6,7 +6,7 @@
 #alert-new[aria-pressed="true"] { border-color: var(--alert); }
 .alert-box { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 10px; }
 .alert-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.alert-row + .alert-row, .alert-box .goes, .copybox { margin-top: 10px; }
+.alert-row + .alert-row, .alert-box .goes, .goes + .alert-row, .copybox { margin-top: 10px; }
 .alert-box button { min-height: 36px; padding: 5px 12px; }
 .alert-box .segmented button[aria-pressed="true"] { color: var(--alert); }
 .alert-box label { display: inline-flex; align-items: center; gap: 7px; color: var(--text-2); }
@@ -24,5 +24,5 @@ svg text.alert-pill-text { fill: var(--alert-ink); font-weight: 600; pointer-eve
 svg text.alert-note { fill: var(--alert); font-weight: 600; pointer-events: none; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
 @media (pointer: coarse), (max-width: 640px) {
     .alert-box button, .alert-box input, #alert-new { min-height: 44px; }
-    #alert-new { padding: 3px 14px; }
+    #alert-new { padding: 3px 14px; order: 1; }
 }

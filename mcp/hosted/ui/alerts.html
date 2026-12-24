@@ -10,9 +10,9 @@
 </style>
 </head>
 <body>
-<div class="head">
+<div class="panel-head">
     <div class="title"><h1>Your alerts</h1><span class="venue" id="count"></span></div>
-    <div class="controls"><button type="button" id="refresh" hidden>Refresh</button></div>
+    <button type="button" id="refresh" hidden>Refresh</button>
 </div>
 <div id="notice"></div>
 <div id="list"></div>
@@ -163,12 +163,17 @@
                 history = {};
                 Object.keys (open).forEach (function (alertId) { if (open[alertId]) { loadHistory (alertId); } });
             }
-            render ();
+            giveBack (key);
         }, function (error) {
             working = '';
             setStatus (error.message, true);
-            render ();
+            giveBack (key);
         });
+    }
+
+    // the pressed button lost the keyboard focus while it was disabled
+    function giveBack (key) {
+        render ((document.activeElement === document.body) ? key : '');
     }
 
     function loadHistory (id) {

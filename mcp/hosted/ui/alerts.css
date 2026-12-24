@@ -8,7 +8,7 @@ button.danger { color: var(--down); }
 button.primary { background: var(--alert); border-color: var(--alert); color: var(--alert-ink); font-weight: 600; }
 button.primary:hover:not(:disabled) { background: var(--alert); color: var(--alert-ink); filter: brightness(1.08); }
 button:focus-visible { outline-color: var(--alert); }
-.head { align-items: center; margin-bottom: 4px; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 36px; margin-bottom: 10px; }
 .title h1 { font-size: 17px; }
 small { display: block; font-size: 13px; color: var(--text-2); }
 .row { border-top: 1px solid var(--border); padding: 11px 0; }
