@@ -285,7 +285,7 @@ test ('M1: the instructions offer alerts early and still send trading to the loc
     const { result } = await send (url, 'legacy', 'initialize', { 'protocolVersion': '2025-11-25', 'capabilities': {}, 'clientInfo': { 'name': 'x', 'version': '1' } });
     const start = result.instructions.split ('\n')[0];
     assert.ok (start.length <= 512, String (start.length));
-    assert.match (start, /price alerts/);
+    assert.match (start, /^CCXT market data and alerts/);
     assert.match (start, /preview_alert, create_alert/);
     assert.match (start, /local CCXT MCP server/);
     assert.doesNotMatch (result.instructions, /read-only/);
