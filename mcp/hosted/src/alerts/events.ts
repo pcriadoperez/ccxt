@@ -30,6 +30,12 @@ const SUBSCRIBE = named.extend ({
 const UNSUBSCRIBE = named.extend ({ 'delivery': z.object ({ 'mode': z.string ().optional (), 'url': z.string () }) });
 const POLL = named.extend ({ 'cursor': z.string ().max (4096).nullish (), 'maxAgeMs': milliseconds.nullish (), 'maxEvents': z.number ().int ().min (1).nullish () });
 
+// the service takes cursors of up to 200 characters. A longer one is not ours, and cut it stays
+// what it was: unknown, which the answer says with truncated
+function cursorOf (cursor: string | null | undefined): string | null {
+    return cursor?.slice (0, 200) ?? null;
+}
+
 function forbidden (reason: string): ProtocolError {
     return new ProtocolError (CODES.forbidden, 'Forbidden', { reason });
 }
@@ -145,7 +151,7 @@ export function registerEvents (server: McpServer, ctx: ServerContext, client: A
             'arguments': params.arguments,
             url,
             secret,
-            'cursor': params.cursor ?? null,
+            'cursor': cursorOf (params.cursor),
             'maxAgeMs': params.maxAgeMs ?? null,
             'ttlMs': params.ttlMs ?? null,
             'profile': profile (),
@@ -183,7 +189,7 @@ export function registerEvents (server: McpServer, ctx: ServerContext, client: A
         if (own && bearer === undefined) {
             throw forbidden ('alerts_id_required');
         }
-        const answer = await client.call ('POST', '/internal/events/poll', { bearer, 'body': { 'name': params.name, 'arguments': params.arguments, 'cursor': params.cursor ?? null, 'maxAgeMs': params.maxAgeMs ?? null, 'maxEvents': params.maxEvents ?? null } });
+        const answer = await client.call ('POST', '/internal/events/poll', { bearer, 'body': { 'name': params.name, 'arguments': params.arguments, 'cursor': cursorOf (params.cursor), 'maxAgeMs': params.maxAgeMs ?? null, 'maxEvents': params.maxEvents ?? null } });
         return {
             'events': answer.events.map ((event: any) => ({ 'eventId': event.eventId, 'name': event.name, 'timestamp': event.timestamp, 'data': event.data })),
             'cursor': answer.cursor,

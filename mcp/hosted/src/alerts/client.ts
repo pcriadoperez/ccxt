@@ -50,7 +50,7 @@ export const API = '/alerts/api/v1';
 const HINTS: Record<string, string> = {
     'STILL_LOADING': 'the market list of this exchange is still loading: make the same call again after retryAfterSeconds',
     'UNKNOWN_SYMBOL': 'use one of the suggestions, or ask the person which market they mean',
-    'LIMIT_REACHED': 'delete or pause something first (show_alerts lists it)',
+    'LIMIT_REACHED': 'delete something first (show_alerts lists it; paused alerts count too)',
     'NOT_FOUND': 'show_alerts lists the ids that exist',
     'UNAUTHORIZED': 'this Alerts ID is not known: ask the person for the full one (a masked one with "…" does not work). If they have none, create_alert without alertsId makes one',
     'ALERTS_ID_NEEDED': 'ask the person for their Alerts ID (it starts with al_). If they have none, create_alert makes one',

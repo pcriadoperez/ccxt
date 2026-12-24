@@ -224,7 +224,7 @@ test ('M2: a host without views gets the text only, and no pass is made for it',
 });
 
 for (const era of ERAS) {
-    test ('M1: (' + era + ') the panel tool acts with a pass, and every answer brings the lists and a fresh pass', async () => {
+    test ('M1: (' + era + ') the panel tool acts with a pass, and every answer brings what changed and a fresh pass', async () => {
         const created = await tool (url, era, 'create_alert', RULE);
         const alertsId = created.text.match (ID)?.[0] as string;
         const alertId = created.data.alert.alertId;
@@ -243,7 +243,9 @@ for (const era of ERAS) {
         assert.equal ((await panel ({ 'action': 'pause', 'id': alertId })).result.structuredContent.alerts[0].state, 'paused');
         assert.equal ((await panel ({ 'action': 'resume', 'id': alertId })).result.structuredContent.alerts[0].state, 'active');
         assert.deepEqual ((await panel ({ 'action': 'test', 'id': alertId })).result.structuredContent.deliveries, []);
+        h.api.requests = [];
         const history = (await panel ({ 'action': 'history', 'id': alertId })).result.structuredContent.history;
+        assert.deepEqual (h.api.requests.map ((request) => request.path.split ('/').at (-1)), [ 'deliveries', 'panel-pass' ], 'an ID has 60 calls a minute: no list that cannot have changed');
         assert.equal (history[0].reason, 'no_destination');
         assert.equal ((await panel ({ 'action': 'renew', 'id': alertId })).result.isError, undefined);
         assert.equal ((await panel ({ 'action': 'delete' })).error.code, 'BAD_REQUEST');

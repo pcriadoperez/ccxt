@@ -12,5 +12,5 @@ The same table as [ANNOTATIONS.md](ANNOTATIONS.md), for the tools that `ALERTS_T
 | `test_alert` | false | false | true | Sends a message marked as a test to the person's own destinations. |
 | `add_alert_destination` | false | false | true | Adds one destination. Open-world: a webhook is contacted once to confirm it. |
 | `remove_alert_destination` | false | true | false | Removes one destination. |
-| `get_alert_events` | true | false | false | Reads what fired. |
+| `get_alert_events` | true | false | false | Reads which of the person's alerts fired, and when. |
 | `alerts_panel` | false | true | true | App-only (hidden from the model): the buttons of the alerts panel. It can delete, after a question in the panel. |

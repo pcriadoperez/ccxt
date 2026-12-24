@@ -7,10 +7,18 @@ import { API, type AlertsClient } from './client.js';
 import { compact, panelData, type PanelData } from './tools.js';
 
 // The one tool the panel calls. It acts with a pass (short-lived, minted by the alerts service,
-// for one person) instead of the Alerts ID, which the panel never holds. Every answer brings the
-// lists as they are now and a fresh pass.
+// for one person) instead of the Alerts ID, which the panel never holds. Every answer brings a
+// fresh pass, and the lists that the action can have changed.
 
 const ACTIONS = [ 'list', 'history', 'test', 'pause', 'resume', 'delete', 'renew', 'test_destination', 'remove_destination', 'replace_id', 'delete_all' ] as const;
+
+// the lists each action can have changed; both when it is not named here
+const CHANGES: Partial<Record<(typeof ACTIONS)[number], readonly ('alerts' | 'destinations')[]>> = {
+    'history': [],
+    'pause': [ 'alerts' ],
+    'resume': [ 'alerts' ],
+    'renew': [ 'alerts' ],
+};
 
 const INPUT = z.object ({
     'action': z.enum (ACTIONS),
@@ -66,7 +74,7 @@ export function registerPanelTool (server: McpServer, client: AlertsClient): voi
             }
             // the change is done: an answer without the lists must still say so
             try {
-                panel = await panelData (client, bearer, 'displayed');
+                panel = await panelData (client, bearer, 'displayed', CHANGES[action as keyof typeof CHANGES]);
             } catch (error) {
                 if (action === 'list') {
                     throw error;

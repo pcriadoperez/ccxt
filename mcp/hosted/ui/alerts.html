@@ -106,8 +106,8 @@
         }
     }
 
-    // one call of alerts_panel. Resolves with the envelope of its text; the lists it brings are
-    // drawn, whatever the action was
+    // one call of alerts_panel. Resolves with the envelope of its text; the lists it brings
+    // replace those on screen
     function act (action, id, extra) {
         var args = { action: action, pass: pass };
         if (id) {
@@ -125,10 +125,15 @@
                 throw new Error ((body.code === 'UNAUTHORIZED') ? 'This panel is too old to change things. Ask to see your alerts again.' : (body.message || 'The request failed.'));
             }
             takePass (result._meta || result.meta);
-            if (structured.gone || Array.isArray (structured.alerts)) {
+            if (structured.gone) {
                 data = structured;
-                idText = structured.id || idText;
             }
+            [ 'alerts', 'destinations' ].forEach (function (list) {
+                if (Array.isArray (structured[list])) {
+                    data[list] = structured[list];
+                }
+            });
+            idText = structured.id || idText;
             return { envelope: envelope, structured: structured };
         });
     }

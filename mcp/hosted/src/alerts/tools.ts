@@ -187,11 +187,14 @@ export interface PanelData {
     meta: Record<string, any>;
 }
 
-// everything the panel draws, and the pass it acts with. `bearer` is an Alerts ID or a pass
-export async function panelData (client: AlertsClient, bearer: string, ui: string): Promise<PanelData> {
+const PANEL_LISTS = [ 'alerts', 'destinations' ] as const;
+
+// what the panel draws, and the pass it acts with. `bearer` is an Alerts ID or a pass. Every list
+// is one of the calls a minute an Alerts ID has, so an action asks only for those it can change
+export async function panelData (client: AlertsClient, bearer: string, ui: string, lists: readonly (typeof PANEL_LISTS)[number][] = PANEL_LISTS): Promise<PanelData> {
     const [ alerts, destinations, pass ] = await Promise.all ([
-        client.call ('GET', API + '/alerts', { bearer }),
-        client.call ('GET', API + '/destinations', { bearer }),
+        lists.includes ('alerts') ? client.call ('GET', API + '/alerts', { bearer }) : undefined,
+        lists.includes ('destinations') ? client.call ('GET', API + '/destinations', { bearer }) : undefined,
         client.call ('POST', '/internal/panel-pass', { bearer }),
     ]);
     return {
@@ -200,8 +203,8 @@ export async function panelData (client: AlertsClient, bearer: string, ui: strin
             ui,
             'asOf': Date.now (),
             'id': isAlertsId (bearer) ? maskAlertsId (bearer) : undefined,
-            'alerts': alerts.alerts,
-            'destinations': destinations.destinations,
+            'alerts': alerts?.alerts,
+            'destinations': destinations?.destinations,
         }),
         'meta': { [PASS_META]: { 'pass': pass.pass, 'expiresAt': pass.expiresAt } },
     };
