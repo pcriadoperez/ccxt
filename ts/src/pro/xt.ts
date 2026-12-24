@@ -551,6 +551,23 @@ export default class xt extends xtRest {
         let name = 'depth_update@' + marketId;
         if (levels !== undefined) {
             name = 'depth@' + marketId + ',' + levels;
+        } else {
+            const tradeType = market['spot'] ? 'spot' : 'contract';
+            const tail = market['spot'] ? 'public' : 'market';
+            const url = this.safeString (this.urls['api']['ws'], tradeType, '') + '/' + tail;
+            const messageHash = name + '::' + tradeType;
+            const symbolValue: string = market['symbol'];
+            let subscriptions: Dict = {};
+            if (url in this.clients) {
+                const client = this.client (url);
+                subscriptions = client.subscriptions;
+            }
+            if ((symbolValue in this.orderbooks) && !(messageHash in subscriptions)) {
+                // the updates sent while disconnected are lost, buffer the new ones until a fresh snapshot
+                const stored: WsOrderBook = this.orderbooks[symbolValue];
+                stored['nonce'] = undefined;
+                stored.cache = [];
+            }
         }
         const orderbook: WsOrderBook = await this.subscribe (name, 'public', 'watchOrderBook', market, undefined, paramsOmitted);
         return orderbook.limit ();
@@ -1227,11 +1244,10 @@ export default class xt extends xtRest {
         const data = this.safeDict (message, 'data', {});
         const marketId = this.safeString (data, 's');
         if (marketId !== undefined) {
-            let event = this.safeString (message, 'event', '');
-            const splitEvent = event.split (',');
-            event = this.safeString (splitEvent, 0, '');
+            const event = this.safeString (message, 'event', '');
+            const contractUrl = this.safeString (this.urls['api']['ws'], 'contract', '');
             let tradeType = 'spot';
-            if ((data !== undefined) && ('fu' in data)) {
+            if (client.url.indexOf (contractUrl) >= 0) {
                 tradeType = 'contract';
             }
             const market = this.safeMarket (marketId, undefined, undefined, tradeType);
@@ -1245,6 +1261,14 @@ export default class xt extends xtRest {
                 this.orderbooks[symbol] = this.orderBook ({}, limit);
             }
             const orderbook = this.orderbooks[symbol];
+            if (this.safeString (message, 'topic') === 'depth') {
+                // every frame of the limited depth stream is the whole book of the subscribed levels
+                const snapshot = this.parseOrderBook (data, symbol, this.safeInteger (data, 't'), 'b', 'a');
+                snapshot['nonce'] = this.safeIntegerN (data, [ 'i', 'u', 'id' ]);
+                orderbook.reset (snapshot);
+                client.resolve (orderbook, messageHash);
+                return;
+            }
             const nonce = this.safeInteger (orderbook, 'nonce');
             if (nonce === undefined) {
                 const cache: List = orderbook.cache;
