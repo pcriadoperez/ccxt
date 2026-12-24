@@ -40,6 +40,9 @@ h2 { font-size: 14px; font-weight: 600; margin: 16px 0 4px; }
 .copybox p { margin: 0; }
 .copybox textarea { display: block; width: 100%; margin: 8px 0; padding: 8px 10px; font: 13px/1.45 var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); resize: vertical; }
 .copybox textarea:focus-visible { outline: 2px solid var(--alert); outline-offset: 1px; }
+/* the status line sits in the row it is about, or at the end */
+.row .status { min-height: 0; margin-top: 8px; }
+.row .status:empty { display: none; }
 .none { color: var(--text-2); padding: 14px 0; margin: 0; }
 @media (pointer: coarse), (max-width: 640px) { button { min-height: 44px; } }
 @media (max-width: 640px) {

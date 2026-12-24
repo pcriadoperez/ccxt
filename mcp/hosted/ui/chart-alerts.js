@@ -246,7 +246,7 @@
                     setStatus ('Sent to the chat. The alert is not saved until you agree there.');
                 } else {
                     setStatus ('');
-                    nodes.status.appendChild (window.ccxtAlerts.copyBox ('This app takes no messages from a chart. Copy this into the chat:', text));
+                    nodes.status.appendChild (window.ccxtAlerts.copyBox ('This app takes no messages from a chart. Copy this into the chat:', text, 3));
                 }
             });
         });

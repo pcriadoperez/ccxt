@@ -45,6 +45,7 @@
     var asking = ''; // the key of the one question that waits for a yes
     var working = ''; // the key of the button whose call is running
     var newId = '';
+    var statusRow = ''; // the row the last press was in: the status line belongs there
     var nodes = {};
     [ 'count', 'refresh', 'notice', 'list', 'places', 'foot', 'status' ].forEach (function (id) { nodes[id] = document.getElementById (id); });
 
@@ -137,7 +138,9 @@
         host.sendMessage (text).then (function (sent) {
             setStatus (sent ? 'Sent to the chat. The assistant does it from there.' : '');
             if (!sent) {
-                nodes.status.appendChild (host.copyBox ('Copy this into the chat:', text));
+                var box = host.copyBox ('Copy this into the chat:', text, 3);
+                nodes.status.appendChild (box);
+                box.querySelector ('textarea').focus ();
             }
         });
     }
@@ -149,11 +152,13 @@
         }
         asking = '';
         if (!direct ()) {
+            statusRow = id || '';
             render ();
             inChat (request);
             return;
         }
         working = key;
+        statusRow = id || '';
         setStatus ('');
         render ();
         act (action, id).then (function (answer) {
@@ -334,6 +339,7 @@
 
     function alertRow (alert) {
         var node = app.element ('div', 'row');
+        node.setAttribute ('data-id', alert.id);
         var top = app.element ('div', 'top');
         var left = app.element ('div');
         var line = app.element ('small');
@@ -384,6 +390,7 @@
 
     function placeRow (place) {
         var node = app.element ('div', 'row');
+        node.setAttribute ('data-id', place.id);
         var top = app.element ('div', 'top');
         var left = app.element ('div');
         var key = 'remove:' + place.id;
@@ -424,6 +431,7 @@
     // panel at all: otherwise the old ID would stop working and nobody would know the new one
     function replaceId () {
         working = 'replace';
+        statusRow = '';
         setStatus ('');
         render ();
         act ('list').then (function (answer) {
@@ -448,6 +456,7 @@
 
     function deleteAll () {
         working = 'everything';
+        statusRow = '';
         setStatus ('');
         render ();
         act ('delete_all', '', { confirm: true }).then (function () {
@@ -468,8 +477,8 @@
         nodes.notice.textContent = '';
         if (newId) {
             var box = notice ('This is your new Alerts ID. Keep it: it is shown only now.');
-            box.appendChild (host.copyBox ('', newId));
-            box.appendChild (group ([ button ('tell', 'Give it to this chat', function () { inChat ('My new CCXT Alerts ID is ' + newId + '. Use it from now on.'); }) ]));
+            box.appendChild (host.copyBox ('', newId, 1));
+            box.appendChild (group ([ button ('tell', 'Give it to this chat', function () { statusRow = ''; render (); inChat ('My new CCXT Alerts ID is ' + newId + '. Use it from now on.'); }) ]));
             nodes.notice.appendChild (box);
         } else if (asking === 'replace') {
             nodes.notice.appendChild (notice ('Replace your Alerts ID? The old one, and every link and panel made with it, stops working at once. Your alerts, destinations and history stay.', [ button ('replace', 'Replace it', replaceId, 'primary'), button ('replace:no', 'Keep the old one', dismiss ('replace:ask')) ]));
@@ -489,6 +498,7 @@
         nodes.foot.hidden = true;
         nodes.refresh.hidden = !data || !direct ();
         nodes.refresh.disabled = !!working;
+        document.body.insertBefore (nodes.status, nodes.foot.nextSibling);
         if (!data) {
             return;
         }
@@ -513,7 +523,7 @@
         nodes.places.appendChild (app.element ('h2', '', 'Destinations'));
         data.destinations.forEach (function (place) { nodes.places.appendChild (placeRow (place)); });
         var add = app.element ('div', 'row');
-        add.appendChild (group ([ button ('add', 'Add a destination', function () { inChat ('Add a destination for my CCXT alerts. Ask me which: Telegram, a webhook, Discord, Slack or a Claude task.'); }) ]));
+        add.appendChild (group ([ button ('add', 'Add a destination', function () { statusRow = ''; render (); inChat ('Add a destination for my CCXT alerts. Ask me which: Telegram, a webhook, Discord, Slack or a Claude task.'); }) ]));
         nodes.places.appendChild (add);
         nodes.foot.hidden = false;
         var identity = app.element ('div');
@@ -522,6 +532,10 @@
         nodes.foot.appendChild (identity);
         if (direct ()) {
             nodes.foot.appendChild (group ([ button ('replace:ask', 'Replace my ID', function () { asking = 'replace'; newId = ''; render ('replace:no'); }), button ('everything:ask', 'Delete everything', function () { asking = 'everything'; newId = ''; render ('everything:no'); }, 'danger') ]));
+        }
+        var home = Array.prototype.filter.call (document.querySelectorAll ('.row[data-id]'), function (row) { return row.getAttribute ('data-id') === statusRow; })[0];
+        if (home) {
+            home.appendChild (nodes.status);
         }
         var key = focusKey || active;
         var target = key && Array.prototype.filter.call (document.querySelectorAll ('[data-key]'), function (node) { return node.getAttribute ('data-key') === key; })[0];

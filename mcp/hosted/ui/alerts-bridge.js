@@ -110,13 +110,15 @@
     }
 
     // the text to copy, selected, because the clipboard may be closed to a view in a sandbox
-    function copyBox (label, text) {
+    function copyBox (label, text, rows) {
         var box = app.element ('div', 'copybox');
         var area = document.createElement ('textarea');
         var button = app.element ('button', '', 'Copy');
-        box.appendChild (app.element ('p', '', label));
+        if (label) {
+            box.appendChild (app.element ('p', '', label));
+        }
         area.readOnly = true;
-        area.rows = 3;
+        area.rows = rows;
         area.value = text;
         area.setAttribute ('aria-label', 'Text to copy');
         button.type = 'button';
