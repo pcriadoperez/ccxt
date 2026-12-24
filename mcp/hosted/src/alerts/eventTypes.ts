@@ -22,7 +22,7 @@ const PAYLOAD = {
 };
 const PRICE = { 'price': maybe ('the price, as text') };
 const MOVE = { 'window': text ('time window'), 'change': maybe ('the measured change, signed, with %'), ...PRICE, 'fromPrice': maybe ('price at the start of the move, as text') };
-const FUNDING = { 'fundingRate': maybe ('the rate, with %'), 'interval': maybe ('funding interval'), 'nextFundingTime': maybe ('when it is next paid', { 'format': 'date-time' }) };
+const FUNDING = { 'fundingRate': maybe ('the rate, with %'), 'interval': maybe ('funding interval'), 'nextFundingTime': maybe ('when it is next paid', { 'format': 'date-time' }), 'valueInterval': text ('present only when the funding interval changed since the alert was set: the interval of value'), 'convertedRate': text ('present with valueInterval: the rate converted to it, which was compared with value') };
 
 function eventType (name: string, title: string, description: string, input: Record<string, unknown>, required: string[], payload: Record<string, unknown>) {
     return {
