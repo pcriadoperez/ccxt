@@ -4,6 +4,8 @@ import { accountEnvironment } from './types.js';
 import type { Journal } from './journal.js';
 
 const CONFIRM_TOKEN_TTL_MS = 60 * 1000;
+// a human answering an in-host confirmation prompt gets as long as the 2025-era prompt waits
+const CONFIRM_STATE_TTL_MS = 5 * 60 * 1000;
 
 // USD-pegged quotes valued 1:1; anything else is valued through a <QUOTE>/<stable> ticker
 const USD_QUOTES = new Set ([ 'USD', 'USDT', 'USDC', 'BUSD', 'DAI', 'TUSD', 'FDUSD', 'USDD', 'PYUSD', 'USDE' ]);
@@ -22,23 +24,15 @@ const CONFIG_HINT = 'The user must edit the ccxt-mcp config file to change this.
 
 const TIER_HINT = 'Tell the user to enable this in the ccxt-mcp config file — e.g. add "trading": true (sandbox/demo) to the account, or "trading": "live" with a "maxOrderValue" — then restart the server. Call get_safety_status for the exact config path and current tiers. No tool can enable it from the conversation.';
 
-// Order placement is the one tier the setup form can switch on (the user saves the account
-// again with "Allow placing orders" ticked), so its hint leads with the form. Funds and raw
-// write endpoints are deliberately file-only and keep the wording above.
-const TRADING_MESSAGE = 'Only the user can change this — in the setup form (setup_account) or in the ccxt-mcp config file. It cannot be enabled from the conversation.';
-
-const TRADING_HINT = 'Call setup_account and have the user save this account again under the same name with "Allow placing orders" on (the form asks before replacing it; live trading additionally needs a per-order USD cap; no restart needed). Alternative: the user edits the ccxt-mcp config file — "trading": true (sandbox/demo) on the account, or "trading": "live" with a "maxOrderValue" — then restarts the server. Call get_safety_status for the config path and current tiers. You cannot enable it yourself.';
-
 export function requireTier (account: AccountConfig, tier: 'trading' | 'funds'): void {
     const flag = account[tier] ?? false;
-    const viaForm = (tier === 'trading');
     if (flag === false) {
-        throw new SafetyError ('TIER_DISABLED', capitalized (tier) + ' is not enabled for account ' + JSON.stringify (account.name) + '. ' + (viaForm ? TRADING_MESSAGE : CONFIG_HINT), viaForm ? TRADING_HINT : TIER_HINT);
+        throw new SafetyError ('TIER_DISABLED', capitalized (tier) + ' is not enabled for account ' + JSON.stringify (account.name) + '. ' + CONFIG_HINT, TIER_HINT);
     }
     const environment = accountEnvironment (account);
     if (flag === true && environment === 'live') {
         // config.ts already downgrades this combination, but the execution point re-checks
-        throw new SafetyError ('TIER_DISABLED', capitalized (tier) + ' on account ' + JSON.stringify (account.name) + ' is enabled for sandbox/demo only, and this account is live. ' + (viaForm ? TRADING_MESSAGE : CONFIG_HINT), viaForm ? TRADING_HINT : ('set "' + tier + '": "live" in the config file to allow live ' + tier));
+        throw new SafetyError ('TIER_DISABLED', capitalized (tier) + ' on account ' + JSON.stringify (account.name) + ' is enabled for sandbox/demo only, and this account is live. ' + CONFIG_HINT, 'set "' + tier + '": "live" in the config file to allow live ' + tier);
     }
 }
 
@@ -90,7 +84,8 @@ export interface GuardResult {
 export class Safety {
     private journal: Journal;
     private tokenSecret = crypto.randomBytes (32);
-    private tokens = new Map<string, { digest: string, expiresAt: number, accounts: string[] }> ();
+    private tokens = new Map<string, { digest: string, expiresAt: number }> ();
+    private states = new Map<string, { digest: string, expiresAt: number }> ();
     private accountLocks = new Map<string, Promise<void>> ();
 
     constructor (journal: Journal) {
@@ -195,7 +190,7 @@ export class Safety {
                 throw new SafetyError ('UNVALUABLE_ORDER', 'a maxOrderValue cap is set on account ' + JSON.stringify (account.name) + ' but the order value could not be determined (' + (valuation.note ?? 'no reference price') + ')', 'provide an explicit limit price, or the user can set "maxOrderValue": null to opt out of the cap');
             }
             if (valuation.value > cap) {
-                throw new SafetyError ('ORDER_VALUE_CAP', 'order value ≈ ' + valuation.value.toFixed (2) + ' ' + valuation.currency + ' exceeds the maxOrderValue cap of ' + cap + ' on account ' + JSON.stringify (account.name), 'reduce the amount, or the user can raise the cap — by saving the account again from the setup form (setup_account) or in the config file');
+                throw new SafetyError ('ORDER_VALUE_CAP', 'order value ≈ ' + valuation.value.toFixed (2) + ' ' + valuation.currency + ' exceeds the maxOrderValue cap of ' + cap + ' on account ' + JSON.stringify (account.name), 'reduce the amount, or the user can raise the cap in the config file');
             }
         }
 
@@ -374,32 +369,13 @@ export class Safety {
     // two-phase confirmation fallback for clients without elicitation: the first call
     // returns a preview + single-use token bound (HMAC) to the exact call payload,
     // the second call must repeat the identical payload with the token
-    // `accounts` names every account the confirmed action would run on, so the tokens can be
-    // withdrawn when one of them changes (invalidateAccountTokens)
-    issueConfirmToken (payload: any, accounts: string[] = []): string {
+    issueConfirmToken (payload: any): string {
         const token = crypto.randomUUID ();
         this.tokens.set (token, {
             'digest': this.digest (payload),
             'expiresAt': Date.now () + CONFIRM_TOKEN_TTL_MS,
-            'accounts': [ ...accounts ],
         });
         return token;
-    }
-
-    // An account name is not an identity: the setup and accounts pages can put another
-    // exchange, other keys or other permissions under the same name while the server runs.
-    // A preview the user saw for the old record must not be redeemable against the new one,
-    // so every outstanding token that involves the account is dropped when it is replaced,
-    // removed or re-permissioned. Returns how many were dropped.
-    invalidateAccountTokens (accountName: string): number {
-        let dropped = 0;
-        for (const [ token, entry ] of this.tokens) {
-            if (entry.accounts.includes (accountName)) {
-                this.tokens.delete (token);
-                dropped++;
-            }
-        }
-        return dropped;
     }
 
     redeemConfirmToken (token: string, payload: any): void {
@@ -413,6 +389,45 @@ export class Safety {
         }
         if (entry.digest !== this.digest (payload)) {
             throw new SafetyError ('CONFIRM_MISMATCH', 'the call parameters differ from the ones this token confirmed', 'call the tool again without "confirm" to preview the new parameters');
+        }
+    }
+
+    // 2026-07-28 confirmation round trip: the server returns input_required with this value
+    // as requestState, the client asks the human and retries the call echoing it back. The
+    // value round-trips through the client, so it is only an opaque single-use nonce; what it
+    // confirmed (the payload digest) and until when stay here, exactly like confirm tokens
+    issueConfirmState (payload: any): string {
+        this.pruneExpired ();
+        const state = 'cs-' + crypto.randomUUID ();
+        this.states.set (state, {
+            'digest': this.digest (payload),
+            'expiresAt': Date.now () + CONFIRM_STATE_TTL_MS,
+        });
+        return state;
+    }
+
+    redeemConfirmState (state: unknown, payload: any): void {
+        const entry = (typeof state === 'string') ? this.states.get (state) : undefined;
+        if (typeof state === 'string') {
+            this.states.delete (state); // single-use, valid or not
+        }
+        if (entry === undefined) {
+            throw new SafetyError ('CONFIRM_INVALID', 'the confirmation answer does not belong to a prompt this server issued (unknown, forged or already used)', 'call the tool again to get a fresh confirmation prompt');
+        }
+        if (Date.now () > entry.expiresAt) {
+            throw new SafetyError ('CONFIRM_EXPIRED', 'the confirmation answer arrived after the 5-minute window', 'call the tool again to get a fresh confirmation prompt');
+        }
+        if (entry.digest !== this.digest (payload)) {
+            throw new SafetyError ('CONFIRM_MISMATCH', 'the call parameters differ from the ones the user confirmed', 'call the tool again so the user can confirm the new parameters');
+        }
+    }
+
+    private pruneExpired (): void {
+        const now = Date.now ();
+        for (const [ key, entry ] of this.states) {
+            if (now > entry.expiresAt) {
+                this.states.delete (key);
+            }
         }
     }
 

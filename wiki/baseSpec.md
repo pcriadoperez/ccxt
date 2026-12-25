@@ -40,6 +40,26 @@ add margin
 
 ---
 
+<a name="approveAgent" id="approveagent"></a>
+
+## approveAgent
+approves an API wallet (agent) that can trade on behalf of the account but can not withdraw, the request must be signed with the private key of the main wallet, not with the one of an API wallet
+
+**Kind**: instance   
+**Returns**: <code>object</code> - a response object
+
+
+| Param | Type | Required | Description |
+| --- | --- | --- | --- |
+| agentAddress | <code>string</code> | Yes | the address of the API wallet to approve |
+| agentName | <code>string</code> | No | the name of the API wallet, an account has a single unnamed API wallet, which is replaced when another unnamed one is approved, and up to 3 named ones, append ' valid_until <timestamp in ms>' to the name to set an expiration of at most 180 days |
+| params | <code>object</code> | No | extra parameters specific to the exchange API endpoint |
+
+**Supported exchanges:**
+[hyperliquid](/exchanges/hyperliquid.md#approveagent)
+
+---
+
 <a name="approveBuilderCode" id="approvebuildercode"></a>
 
 ## approveBuilderCode
@@ -329,7 +349,6 @@ cancel all open orders in a market
 [bitvavo](/exchanges/bitvavo.md#cancelallordersws)
 [coinbaseinternational](/exchanges/coinbaseinternational.md#cancelallordersws)
 [cryptocom](/exchanges/cryptocom.md#cancelallordersws)
-[gate](/exchanges/gate.md#cancelallordersws)
 [lighter](/exchanges/lighter.md#cancelallordersws)
 [nado](/exchanges/nado.md#cancelallordersws)
 [okx](/exchanges/okx.md#cancelallordersws)
@@ -479,6 +498,7 @@ cancels an open order
 [independentreserve](/exchanges/independentreserve.md#cancelorder)
 [indodax](/exchanges/indodax.md#cancelorder)
 [interactivebrokers](/exchanges/interactivebrokers.md#cancelorder)
+[kalshi](/exchanges/kalshi.md#cancelorder)
 [kraken](/exchanges/kraken.md#cancelorder)
 [krakenfutures](/exchanges/krakenfutures.md#cancelorder)
 [kucoin](/exchanges/kucoin.md#cancelorder)
@@ -539,7 +559,6 @@ cancel multiple orders
 [cex](/exchanges/cex.md#cancelorderws)
 [coinbaseinternational](/exchanges/coinbaseinternational.md#cancelorderws)
 [cryptocom](/exchanges/cryptocom.md#cancelorderws)
-[gate](/exchanges/gate.md#cancelorderws)
 [hyperliquid](/exchanges/hyperliquid.md#cancelorderws)
 [lighter](/exchanges/lighter.md#cancelorderws)
 [nado](/exchanges/nado.md#cancelorderws)
@@ -716,7 +735,7 @@ cancels a running twap order
 | id | <code>string</code> | Yes | order id |
 | symbol | <code>string</code> | Yes | unified symbol of the market the order was made in |
 | params | <code>object</code> | No | extra parameters specific to the exchange API endpoint |
-| params.expiresAfter | <code>int</code> | No | time in ms after which the twap order expires |
+| params.expiresAfter | <code>int</code> | No | timestamp in ms after which the request is rejected by the exchange |
 | params.vaultAddress | <code>string</code> | No | the vault address for order |
 
 **Supported exchanges:**
@@ -744,6 +763,24 @@ helper method for cancelling uta orders
 
 **Supported exchanges:**
 [kucoin](/exchanges/kucoin.md#cancelutaorder)
+
+---
+
+<a name="claimRewards" id="claimrewards"></a>
+
+## claimRewards
+claims the rewards earned by the account
+
+**Kind**: instance   
+**Returns**: <code>object</code> - a response object
+
+
+| Param | Type | Required | Description |
+| --- | --- | --- | --- |
+| params | <code>object</code> | No | extra parameters specific to the exchange API endpoint |
+
+**Supported exchanges:**
+[hyperliquid](/exchanges/hyperliquid.md#claimrewards)
 
 ---
 
@@ -1159,6 +1196,7 @@ create a trade order
 [independentreserve](/exchanges/independentreserve.md#createorder)
 [indodax](/exchanges/indodax.md#createorder)
 [interactivebrokers](/exchanges/interactivebrokers.md#createorder)
+[kalshi](/exchanges/kalshi.md#createorder)
 [kraken](/exchanges/kraken.md#createorder)
 [krakenfutures](/exchanges/krakenfutures.md#createorder)
 [kucoin](/exchanges/kucoin.md#createorder)
@@ -1223,7 +1261,6 @@ create a trade order
 [cex](/exchanges/cex.md#createorderws)
 [coinbaseinternational](/exchanges/coinbaseinternational.md#createorderws)
 [cryptocom](/exchanges/cryptocom.md#createorderws)
-[gate](/exchanges/gate.md#createorderws)
 [hyperliquid](/exchanges/hyperliquid.md#createorderws)
 [lighter](/exchanges/lighter.md#createorderws)
 [nado](/exchanges/nado.md#createorderws)
@@ -1299,7 +1336,7 @@ create a list of trade orders
 <a name="createOrdersWs" id="createordersws"></a>
 
 ## createOrdersWs
-create a list of trade orders
+create a list of trade orders using WebSocket post request
 
 **Kind**: instance   
 **Returns**: <code>object</code> - an [order structure](https://docs.ccxt.com/?id=order-structure)
@@ -1311,7 +1348,6 @@ create a list of trade orders
 | params | <code>object</code> | No | extra parameters specific to the exchange API endpoint |
 
 **Supported exchanges:**
-[gate](/exchanges/gate.md#createordersws)
 [hyperliquid](/exchanges/hyperliquid.md#createordersws)
 
 ---
@@ -1660,6 +1696,7 @@ edit a trade order
 [bitget](/exchanges/bitget.md#editorder)
 [bitstamp](/exchanges/bitstamp.md#editorder)
 [bitvavo](/exchanges/bitvavo.md#editorder)
+[blofin](/exchanges/blofin.md#editorder)
 [btse](/exchanges/btse.md#editorder)
 [bullish](/exchanges/bullish.md#editorder)
 [bybit](/exchanges/bybit.md#editorder)
@@ -1725,7 +1762,6 @@ edit a trade order
 [cex](/exchanges/cex.md#editorderws)
 [coinbaseinternational](/exchanges/coinbaseinternational.md#editorderws)
 [cryptocom](/exchanges/cryptocom.md#editorderws)
-[gate](/exchanges/gate.md#editorderws)
 [hyperliquid](/exchanges/hyperliquid.md#editorderws)
 [nado](/exchanges/nado.md#editorderws)
 [okx](/exchanges/okx.md#editorderws)
@@ -1750,6 +1786,7 @@ edit a list of trade orders
 **Supported exchanges:**
 [binance](/exchanges/binance.md#editorders)
 [bybit](/exchanges/bybit.md#editorders)
+[gate](/exchanges/gate.md#editorders)
 [hibachi](/exchanges/hibachi.md#editorders)
 [hyperliquid](/exchanges/hyperliquid.md#editorders)
 [okx](/exchanges/okx.md#editorders)
@@ -1898,6 +1935,7 @@ fetch all the accounts associated with a profile
 [extended](/exchanges/extended.md#fetchaccounts)
 [hashkey](/exchanges/hashkey.md#fetchaccounts)
 [htx](/exchanges/htx.md#fetchaccounts)
+[hyperliquid](/exchanges/hyperliquid.md#fetchaccounts)
 [interactivebrokers](/exchanges/interactivebrokers.md#fetchaccounts)
 [kucoin](/exchanges/kucoin.md#fetchaccounts)
 [lighter](/exchanges/lighter.md#fetchaccounts)
@@ -1947,6 +1985,25 @@ fetches the api keys of the account
 
 **Supported exchanges:**
 [pacifica](/exchanges/pacifica.md#fetchapikeys)
+
+---
+
+<a name="fetchApprovedBuilders" id="fetchapprovedbuilders"></a>
+
+## fetchApprovedBuilders
+fetch the addresses of the builders the user approved a builder fee for
+
+**Kind**: instance   
+**Returns**: <code>Array&lt;string&gt;</code> - a list of builder addresses
+
+
+| Param | Type | Required | Description |
+| --- | --- | --- | --- |
+| params | <code>object</code> | No | extra parameters specific to the exchange API endpoint |
+| params.user | <code>string</code> | No | user address, will default to this.walletAddress if not provided |
+
+**Supported exchanges:**
+[hyperliquid](/exchanges/hyperliquid.md#fetchapprovedbuilders)
 
 ---
 
@@ -2027,6 +2084,7 @@ before crypto positions were included — read `info['account']['cash']` where `
 [independentreserve](/exchanges/independentreserve.md#fetchbalance)
 [indodax](/exchanges/indodax.md#fetchbalance)
 [interactivebrokers](/exchanges/interactivebrokers.md#fetchbalance)
+[kalshi](/exchanges/kalshi.md#fetchbalance)
 [kraken](/exchanges/kraken.md#fetchbalance)
 [krakenfutures](/exchanges/krakenfutures.md#fetchbalance)
 [kucoin](/exchanges/kucoin.md#fetchbalance)
@@ -2146,6 +2204,7 @@ fetch the interest owed by the user for borrowing currency for margin trading
 [derive](/exchanges/derive.md#fetchborrowinterest)
 [gate](/exchanges/gate.md#fetchborrowinterest)
 [htx](/exchanges/htx.md#fetchborrowinterest)
+[hyperliquid](/exchanges/hyperliquid.md#fetchborrowinterest)
 [kucoin](/exchanges/kucoin.md#fetchborrowinterest)
 [okx](/exchanges/okx.md#fetchborrowinterest)
 [whitebit](/exchanges/whitebit.md#fetchborrowinterest)
@@ -2249,6 +2308,7 @@ fetches information on multiple canceled orders made by the user
 [bybit](/exchanges/bybit.md#fetchcanceledandclosedorders)
 [deepcoin](/exchanges/deepcoin.md#fetchcanceledandclosedorders)
 [derive](/exchanges/derive.md#fetchcanceledandclosedorders)
+[gate](/exchanges/gate.md#fetchcanceledandclosedorders)
 [hashkey](/exchanges/hashkey.md#fetchcanceledandclosedorders)
 [hyperliquid](/exchanges/hyperliquid.md#fetchcanceledandclosedorders)
 [interactivebrokers](/exchanges/interactivebrokers.md#fetchcanceledandclosedorders)
@@ -2292,6 +2352,8 @@ fetches information on multiple canceled orders made by the user
 [deepcoin](/exchanges/deepcoin.md#fetchcanceledorders)
 [derive](/exchanges/derive.md#fetchcanceledorders)
 [extended](/exchanges/extended.md#fetchcanceledorders)
+[foxbit](/exchanges/foxbit.md#fetchcanceledorders)
+[gate](/exchanges/gate.md#fetchcanceledorders)
 [hibachi](/exchanges/hibachi.md#fetchcanceledorders)
 [htx](/exchanges/htx.md#fetchcanceledorders)
 [hyperliquid](/exchanges/hyperliquid.md#fetchcanceledorders)
@@ -2433,7 +2495,6 @@ fetch closed orders
 
 **Supported exchanges:**
 [binance](/exchanges/binance.md#fetchclosedordersws)
-[gate](/exchanges/gate.md#fetchclosedordersws)
 
 ---
 
@@ -2609,6 +2670,7 @@ fetches an indicative quote for converting between a tokenized stock and its quo
 [bitget](/exchanges/bitget.md#fetchconvertquote)
 [bybit](/exchanges/bybit.md#fetchconvertquote)
 [coinbase](/exchanges/coinbase.md#fetchconvertquote)
+[hollaex](/exchanges/hollaex.md#fetchconvertquote)
 [okx](/exchanges/okx.md#fetchconvertquote)
 [phemex](/exchanges/phemex.md#fetchconvertquote)
 [whitebit](/exchanges/whitebit.md#fetchconvertquote)
@@ -2687,6 +2749,7 @@ fetch the rate of interest to borrow a currency for margin trading
 [bitget](/exchanges/bitget.md#fetchcrossborrowrate)
 [bybit](/exchanges/bybit.md#fetchcrossborrowrate)
 [digifinex](/exchanges/digifinex.md#fetchcrossborrowrate)
+[hyperliquid](/exchanges/hyperliquid.md#fetchcrossborrowrate)
 [kucoin](/exchanges/kucoin.md#fetchcrossborrowrate)
 [okx](/exchanges/okx.md#fetchcrossborrowrate)
 
@@ -2707,6 +2770,7 @@ fetch the borrow interest rates of all currencies
 
 **Supported exchanges:**
 [digifinex](/exchanges/digifinex.md#fetchcrossborrowrates)
+[hyperliquid](/exchanges/hyperliquid.md#fetchcrossborrowrates)
 [okx](/exchanges/okx.md#fetchcrossborrowrates)
 
 ---
@@ -3345,7 +3409,7 @@ fetch the deposit and withdrawal limits for a currency
 <a name="fetchFundingRate" id="fetchfundingrate"></a>
 
 ## fetchFundingRate
-fetch the current funding rate
+fetches the current funding rate for a market
 
 **Kind**: instance   
 **Returns**: <code>object</code> - a [funding rate structure](https://docs.ccxt.com/?id=funding-rate-structure)
@@ -3353,10 +3417,11 @@ fetch the current funding rate
 
 | Param | Type | Required | Description |
 | --- | --- | --- | --- |
-| symbol | <code>string</code> | Yes | unified market symbol |
+| symbol | <code>string</code> | Yes | unified symbol of the market to fetch the funding rate for |
 | params | <code>object</code> | No | extra parameters specific to the exchange API endpoint |
 
 **Supported exchanges:**
+[apex](/exchanges/apex.md#fetchfundingrate)
 [aster](/exchanges/aster.md#fetchfundingrate)
 [backpack](/exchanges/backpack.md#fetchfundingrate)
 [binance](/exchanges/binance.md#fetchfundingrate)
@@ -3378,6 +3443,7 @@ fetch the current funding rate
 [hitbtc](/exchanges/hitbtc.md#fetchfundingrate)
 [htx](/exchanges/htx.md#fetchfundingrate)
 [hyperliquid](/exchanges/hyperliquid.md#fetchfundingrate)
+[kalshi](/exchanges/kalshi.md#fetchfundingrate)
 [kucoin](/exchanges/kucoin.md#fetchfundingrate)
 [lbank](/exchanges/lbank.md#fetchfundingrate)
 [mexc](/exchanges/mexc.md#fetchfundingrate)
@@ -3441,6 +3507,7 @@ fetches historical funding rate prices
 [hitbtc](/exchanges/hitbtc.md#fetchfundingratehistory)
 [htx](/exchanges/htx.md#fetchfundingratehistory)
 [hyperliquid](/exchanges/hyperliquid.md#fetchfundingratehistory)
+[kalshi](/exchanges/kalshi.md#fetchfundingratehistory)
 [krakenfutures](/exchanges/krakenfutures.md#fetchfundingratehistory)
 [kucoin](/exchanges/kucoin.md#fetchfundingratehistory)
 [mexc](/exchanges/mexc.md#fetchfundingratehistory)
@@ -3462,18 +3529,19 @@ fetches historical funding rate prices
 <a name="fetchFundingRates" id="fetchfundingrates"></a>
 
 ## fetchFundingRates
-fetch the current funding rate for multiple symbols
+fetches the current funding rates for multiple markets
 
 **Kind**: instance   
-**Returns**: <code>Array&lt;object&gt;</code> - a list of [funding rate structures](https://docs.ccxt.com/?id=funding-rate-structure)
+**Returns**: <code>Array&lt;object&gt;</code> - a dictionary of [funding rate structures](https://docs.ccxt.com/?id=funding-rate-structure), indexed by market symbol
 
 
 | Param | Type | Required | Description |
 | --- | --- | --- | --- |
-| symbols | <code>Array&lt;string&gt;</code> | No | list of unified market symbols |
+| symbols | <code>Array&lt;string&gt;</code> | No | unified symbols of the markets to fetch the funding rates for, all markets are returned when not assigned |
 | params | <code>object</code> | No | extra parameters specific to the exchange API endpoint |
 
 **Supported exchanges:**
+[apex](/exchanges/apex.md#fetchfundingrates)
 [aster](/exchanges/aster.md#fetchfundingrates)
 [binance](/exchanges/binance.md#fetchfundingrates)
 [bingx](/exchanges/bingx.md#fetchfundingrates)
@@ -3492,6 +3560,7 @@ fetch the current funding rate for multiple symbols
 [kucoin](/exchanges/kucoin.md#fetchfundingrates)
 [lbank](/exchanges/lbank.md#fetchfundingrates)
 [lighter](/exchanges/lighter.md#fetchfundingrates)
+[mexc](/exchanges/mexc.md#fetchfundingrates)
 [modetrade](/exchanges/modetrade.md#fetchfundingrates)
 [nado](/exchanges/nado.md#fetchfundingrates)
 [okx](/exchanges/okx.md#fetchfundingrates)
@@ -3608,7 +3677,9 @@ fetches level 3 information on open orders with bid (buy) and ask (sell) prices,
 | params | <code>object</code> | No | extra parameters specific to the exchange API endpoint |
 
 **Supported exchanges:**
+[bitfinex](/exchanges/bitfinex.md#fetchl3orderbook)
 [blockchaincom](/exchanges/blockchaincom.md#fetchl3orderbook)
+[kraken](/exchanges/kraken.md#fetchl3orderbook)
 
 ---
 
@@ -3743,6 +3814,7 @@ fetch the set leverage for a market
 [gate](/exchanges/gate.md#fetchleverage)
 [hashkey](/exchanges/hashkey.md#fetchleverage)
 [hitbtc](/exchanges/hitbtc.md#fetchleverage)
+[hyperliquid](/exchanges/hyperliquid.md#fetchleverage)
 [krakenfutures](/exchanges/krakenfutures.md#fetchleverage)
 [kucoin](/exchanges/kucoin.md#fetchleverage)
 [mexc](/exchanges/mexc.md#fetchleverage)
@@ -3785,6 +3857,7 @@ retrieve information on the maximum leverage, and maintenance margin for trades 
 [gate](/exchanges/gate.md#fetchleveragetiers)
 [hashkey](/exchanges/hashkey.md#fetchleveragetiers)
 [htx](/exchanges/htx.md#fetchleveragetiers)
+[hyperliquid](/exchanges/hyperliquid.md#fetchleveragetiers)
 [krakenfutures](/exchanges/krakenfutures.md#fetchleveragetiers)
 [kucoin](/exchanges/kucoin.md#fetchleveragetiers)
 [mexc](/exchanges/mexc.md#fetchleveragetiers)
@@ -4042,6 +4115,7 @@ retrieve information on the maximum leverage, for different trade sizes for a si
 **Supported exchanges:**
 [bingx](/exchanges/bingx.md#fetchmarketleveragetiers)
 [bitget](/exchanges/bitget.md#fetchmarketleveragetiers)
+[blofin](/exchanges/blofin.md#fetchmarketleveragetiers)
 [btse](/exchanges/btse.md#fetchmarketleveragetiers)
 [bybit](/exchanges/bybit.md#fetchmarketleveragetiers)
 [digifinex](/exchanges/digifinex.md#fetchmarketleveragetiers)
@@ -4124,6 +4198,7 @@ retrieves data on all markets for alpaca
 [independentreserve](/exchanges/independentreserve.md#fetchmarkets)
 [indodax](/exchanges/indodax.md#fetchmarkets)
 [interactivebrokers](/exchanges/interactivebrokers.md#fetchmarkets)
+[kalshi](/exchanges/kalshi.md#fetchmarkets)
 [kraken](/exchanges/kraken.md#fetchmarkets)
 [krakenfutures](/exchanges/krakenfutures.md#fetchmarkets)
 [kucoin](/exchanges/kucoin.md#fetchmarkets)
@@ -4480,7 +4555,8 @@ fetches historical candlestick data containing the open, high, low, and close pr
 | since | <code>int</code> | No | timestamp in ms of the earliest candle to fetch |
 | limit | <code>int</code> | No | the maximum amount of candles to fetch |
 | params | <code>object</code> | No | extra parameters specific to the exchange API endpoint |
-| params.until | <code>int</code> | No | timestamp in ms of the latest candle to fetch |
+| params.until | <code>int</code> | No | inclusive timestamp in ms of the latest candle to fetch |
+| params.page_token | <code>string</code> | No | Alpaca cursor for the first historical bars request |
 | params.paginate | <code>boolean</code> | No | default false, when true will automatically paginate by calling this endpoint multiple times. See in the docs all the [available parameters](https://github.com/ccxt/ccxt/wiki/Manual#pagination-params) |
 | params.paginationCalls | <code>int</code> | No | the maximum number of requests while following next_page_token, default 10 — when the cap is reached the result is silently truncated to the pages already fetched, so raise it for long ranges, 10 requests cover roughly 30 days of 1h candles |
 | params.loc | <code>string</code> | No | crypto location, default: us |
@@ -4633,6 +4709,7 @@ retrieves the open interest of a contract trading pair
 [pacifica](/exchanges/pacifica.md#fetchopeninterest)
 [paradex](/exchanges/paradex.md#fetchopeninterest)
 [phemex](/exchanges/phemex.md#fetchopeninterest)
+[poloniex](/exchanges/poloniex.md#fetchopeninterest)
 [polymarket](/exchanges/polymarket.md#fetchopeninterest)
 [weex](/exchanges/weex.md#fetchopeninterest)
 [woofipro](/exchanges/woofipro.md#fetchopeninterest)
@@ -4866,7 +4943,6 @@ fetch all unfilled currently open orders
 [bitvavo](/exchanges/bitvavo.md#fetchopenordersws)
 [cex](/exchanges/cex.md#fetchopenordersws)
 [coinbaseinternational](/exchanges/coinbaseinternational.md#fetchopenordersws)
-[gate](/exchanges/gate.md#fetchopenordersws)
 
 ---
 
@@ -5008,6 +5084,7 @@ fetches information on an order made by the user
 [independentreserve](/exchanges/independentreserve.md#fetchorder)
 [indodax](/exchanges/indodax.md#fetchorder)
 [interactivebrokers](/exchanges/interactivebrokers.md#fetchorder)
+[kalshi](/exchanges/kalshi.md#fetchorder)
 [kraken](/exchanges/kraken.md#fetchorder)
 [krakenfutures](/exchanges/krakenfutures.md#fetchorder)
 [kucoin](/exchanges/kucoin.md#fetchorder)
@@ -5116,6 +5193,7 @@ fetches information on open orders with bid (buy) and ask (sell) prices, volumes
 [hyperliquid](/exchanges/hyperliquid.md#fetchorderbook)
 [independentreserve](/exchanges/independentreserve.md#fetchorderbook)
 [indodax](/exchanges/indodax.md#fetchorderbook)
+[kalshi](/exchanges/kalshi.md#fetchorderbook)
 [kraken](/exchanges/kraken.md#fetchorderbook)
 [krakenfutures](/exchanges/krakenfutures.md#fetchorderbook)
 [kucoin](/exchanges/kucoin.md#fetchorderbook)
@@ -5285,7 +5363,6 @@ fetches information on an order made by the user
 [bitvavo](/exchanges/bitvavo.md#fetchorderws)
 [cex](/exchanges/cex.md#fetchorderws)
 [coinbaseinternational](/exchanges/coinbaseinternational.md#fetchorderws)
-[gate](/exchanges/gate.md#fetchorderws)
 
 ---
 
@@ -5463,7 +5540,6 @@ fetches information on multiple orders made by the user
 [binance](/exchanges/binance.md#fetchordersws)
 [bitvavo](/exchanges/bitvavo.md#fetchordersws)
 [coinbaseinternational](/exchanges/coinbaseinternational.md#fetchordersws)
-[gate](/exchanges/gate.md#fetchordersws)
 
 ---
 
@@ -5668,6 +5744,7 @@ fetch all open positions
 [htx](/exchanges/htx.md#fetchpositions)
 [hyperliquid](/exchanges/hyperliquid.md#fetchpositions)
 [interactivebrokers](/exchanges/interactivebrokers.md#fetchpositions)
+[kalshi](/exchanges/kalshi.md#fetchpositions)
 [kraken](/exchanges/kraken.md#fetchpositions)
 [krakenfutures](/exchanges/krakenfutures.md#fetchpositions)
 [kucoin](/exchanges/kucoin.md#fetchpositions)
@@ -5919,6 +5996,82 @@ fetch a list of spot orders
 
 ---
 
+<a name="fetchStakingDelegations" id="fetchstakingdelegations"></a>
+
+## fetchStakingDelegations
+fetch the amounts of HYPE the user delegated to each validator
+
+**Kind**: instance   
+**Returns**: <code>Array&lt;object&gt;</code> - a list of delegations as returned by the exchange
+
+
+| Param | Type | Required | Description |
+| --- | --- | --- | --- |
+| params | <code>object</code> | No | extra parameters specific to the exchange API endpoint |
+| params.user | <code>string</code> | No | user address, will default to this.walletAddress if not provided |
+
+**Supported exchanges:**
+[hyperliquid](/exchanges/hyperliquid.md#fetchstakingdelegations)
+
+---
+
+<a name="fetchStakingHistory" id="fetchstakinghistory"></a>
+
+## fetchStakingHistory
+fetch the history of the staking deposits, withdrawals, delegations and undelegations of the user
+
+**Kind**: instance   
+**Returns**: <code>Array&lt;object&gt;</code> - a list of staking events as returned by the exchange
+
+
+| Param | Type | Required | Description |
+| --- | --- | --- | --- |
+| params | <code>object</code> | No | extra parameters specific to the exchange API endpoint |
+| params.user | <code>string</code> | No | user address, will default to this.walletAddress if not provided |
+
+**Supported exchanges:**
+[hyperliquid](/exchanges/hyperliquid.md#fetchstakinghistory)
+
+---
+
+<a name="fetchStakingRewards" id="fetchstakingrewards"></a>
+
+## fetchStakingRewards
+fetch the staking rewards earned by the user
+
+**Kind**: instance   
+**Returns**: <code>Array&lt;object&gt;</code> - a list of staking rewards as returned by the exchange
+
+
+| Param | Type | Required | Description |
+| --- | --- | --- | --- |
+| params | <code>object</code> | No | extra parameters specific to the exchange API endpoint |
+| params.user | <code>string</code> | No | user address, will default to this.walletAddress if not provided |
+
+**Supported exchanges:**
+[hyperliquid](/exchanges/hyperliquid.md#fetchstakingrewards)
+
+---
+
+<a name="fetchStakingSummary" id="fetchstakingsummary"></a>
+
+## fetchStakingSummary
+fetch the staking balances of the user, the undelegated amount is the one priority fees are paid from
+
+**Kind**: instance   
+**Returns**: <code>object</code> - the staking summary as returned by the exchange
+
+
+| Param | Type | Required | Description |
+| --- | --- | --- | --- |
+| params | <code>object</code> | No | extra parameters specific to the exchange API endpoint |
+| params.user | <code>string</code> | No | user address, will default to this.walletAddress if not provided |
+
+**Supported exchanges:**
+[hyperliquid](/exchanges/hyperliquid.md#fetchstakingsummary)
+
+---
+
 <a name="fetchStatus" id="fetchstatus"></a>
 
 ## fetchStatus
@@ -5946,6 +6099,7 @@ the latest known information on the availability of the exchange API
 [digifinex](/exchanges/digifinex.md#fetchstatus)
 [foxbit](/exchanges/foxbit.md#fetchstatus)
 [hashkey](/exchanges/hashkey.md#fetchstatus)
+[hollaex](/exchanges/hollaex.md#fetchstatus)
 [htx](/exchanges/htx.md#fetchstatus)
 [hyperliquid](/exchanges/hyperliquid.md#fetchstatus)
 [interactivebrokers](/exchanges/interactivebrokers.md#fetchstatus)
@@ -6059,6 +6213,7 @@ fetches a price ticker, a statistical calculation with the information calculate
 [htx](/exchanges/htx.md#fetchticker)
 [independentreserve](/exchanges/independentreserve.md#fetchticker)
 [indodax](/exchanges/indodax.md#fetchticker)
+[kalshi](/exchanges/kalshi.md#fetchticker)
 [kraken](/exchanges/kraken.md#fetchticker)
 [krakenfutures](/exchanges/krakenfutures.md#fetchticker)
 [kucoin](/exchanges/kucoin.md#fetchticker)
@@ -6178,6 +6333,7 @@ fetches price tickers for multiple markets, statistical information calculated o
 [hyperliquid](/exchanges/hyperliquid.md#fetchtickers)
 [indodax](/exchanges/indodax.md#fetchtickers)
 [interactivebrokers](/exchanges/interactivebrokers.md#fetchtickers)
+[kalshi](/exchanges/kalshi.md#fetchtickers)
 [kraken](/exchanges/kraken.md#fetchtickers)
 [krakenfutures](/exchanges/krakenfutures.md#fetchtickers)
 [kucoin](/exchanges/kucoin.md#fetchtickers)
@@ -6358,6 +6514,7 @@ get the list of most recent trades for a particular symbol
 [hyperliquid](/exchanges/hyperliquid.md#fetchtrades)
 [independentreserve](/exchanges/independentreserve.md#fetchtrades)
 [indodax](/exchanges/indodax.md#fetchtrades)
+[kalshi](/exchanges/kalshi.md#fetchtrades)
 [kraken](/exchanges/kraken.md#fetchtrades)
 [krakenfutures](/exchanges/krakenfutures.md#fetchtrades)
 [kucoin](/exchanges/kucoin.md#fetchtrades)
@@ -6796,6 +6953,26 @@ helper method for fetching orders by status with uta endpoint
 
 ---
 
+<a name="fetchVaultDetails" id="fetchvaultdetails"></a>
+
+## fetchVaultDetails
+fetch the details of a vault, its leader, description, portfolio history, apr and followers
+
+**Kind**: instance   
+**Returns**: <code>object</code> - the vault details as returned by the exchange
+
+
+| Param | Type | Required | Description |
+| --- | --- | --- | --- |
+| vaultAddress | <code>string</code> | Yes | the address of the vault |
+| params | <code>object</code> | No | extra parameters specific to the exchange API endpoint |
+| params.user | <code>string</code> | No | a user address, when provided the response includes the state of that user as a follower of the vault |
+
+**Supported exchanges:**
+[hyperliquid](/exchanges/hyperliquid.md#fetchvaultdetails)
+
+---
+
 <a name="fetchVolatilityHistory" id="fetchvolatilityhistory"></a>
 
 ## fetchVolatilityHistory
@@ -7036,6 +7213,26 @@ returns unifiedAccount so the user can check if the unified account is enabled
 
 **Supported exchanges:**
 [gate](/exchanges/gate.md#loadunifiedstatus)
+
+---
+
+<a name="noop" id="noop"></a>
+
+## noop
+sends an action that does nothing but marks the nonce as used, which invalidates a pending request sent with the same nonce, it can be a more effective way to cancel in-flight orders than a cancel
+
+**Kind**: instance   
+**Returns**: <code>object</code> - a response object
+
+
+| Param | Type | Required | Description |
+| --- | --- | --- | --- |
+| nonce | <code>int</code> | No | the nonce to mark as used, a new one is generated when omitted |
+| params | <code>object</code> | No | extra parameters specific to the exchange API endpoint |
+| params.vaultAddress | <code>string</code> | No | the vault or sub-account address to send the action for |
+
+**Supported exchanges:**
+[hyperliquid](/exchanges/hyperliquid.md#noop)
 
 ---
 
@@ -7307,6 +7504,25 @@ set the level of leverage for a market
 
 ---
 
+<a name="setFundingPremiumFormulas" id="setfundingpremiumformulas"></a>
+
+## setFundingPremiumFormulas
+sets the funding premium formula of one or more assets of a HIP-3 perp dex, the request must be signed by the deployer of the dex or by one of its sub-deployers
+
+**Kind**: instance   
+**Returns**: <code>object</code> - a response object
+
+
+| Param | Type | Required | Description |
+| --- | --- | --- | --- |
+| formulas | <code>object</code> | Yes | a dictionary with the unified symbol or the exchange-specific asset name (eg: 'xyz:AAPL') as key and the formula as value, either 'impactMid' (or 'm', the default of the exchange) or 'impactSpread' (or 's') |
+| params | <code>object</code> | No | extra parameters specific to the exchange API endpoint |
+
+**Supported exchanges:**
+[hyperliquid](/exchanges/hyperliquid.md#setfundingpremiumformulas)
+
+---
+
 <a name="setLeverage" id="setleverage"></a>
 
 ## setLeverage
@@ -7525,6 +7741,86 @@ sign in, must be called prior to using other authenticated methods
 
 ---
 
+<a name="spotSend" id="spotsend"></a>
+
+## spotSend
+sends a spot asset to another address on hyperliquid, it does not go through the EVM bridge, the request must be signed with the private key of the main wallet
+
+**Kind**: instance   
+**Returns**: <code>object</code> - a response object
+
+
+| Param | Type | Required | Description |
+| --- | --- | --- | --- |
+| code | <code>string</code> | Yes | unified currency code of the asset to send |
+| amount | <code>float</code> | Yes | the amount to send |
+| address | <code>string</code> | Yes | the address to send to |
+| params | <code>object</code> | No | extra parameters specific to the exchange API endpoint |
+
+**Supported exchanges:**
+[hyperliquid](/exchanges/hyperliquid.md#spotsend)
+
+---
+
+<a name="stakingDeposit" id="stakingdeposit"></a>
+
+## stakingDeposit
+moves HYPE from the spot balance into the staking balance, where it can be delegated to validators or used to pay priority fees, the request must be signed with the private key of the main wallet
+
+**Kind**: instance   
+**Returns**: <code>object</code> - a response object
+
+
+| Param | Type | Required | Description |
+| --- | --- | --- | --- |
+| amount | <code>float</code> | Yes | the amount of HYPE to move into staking |
+| params | <code>object</code> | No | extra parameters specific to the exchange API endpoint |
+
+**Supported exchanges:**
+[hyperliquid](/exchanges/hyperliquid.md#stakingdeposit)
+
+---
+
+<a name="stakingWithdraw" id="stakingwithdraw"></a>
+
+## stakingWithdraw
+moves HYPE from the staking balance back to the spot balance, the amount goes through a 7 day unstaking queue, the request must be signed with the private key of the main wallet
+
+**Kind**: instance   
+**Returns**: <code>object</code> - a response object
+
+
+| Param | Type | Required | Description |
+| --- | --- | --- | --- |
+| amount | <code>float</code> | Yes | the amount of HYPE to move out of staking |
+| params | <code>object</code> | No | extra parameters specific to the exchange API endpoint |
+
+**Supported exchanges:**
+[hyperliquid](/exchanges/hyperliquid.md#stakingwithdraw)
+
+---
+
+<a name="tokenDelegate" id="tokendelegate"></a>
+
+## tokenDelegate
+delegates HYPE of the staking balance to a validator, or undelegates it, a delegation is locked for 1 day, the request must be signed with the private key of the main wallet
+
+**Kind**: instance   
+**Returns**: <code>object</code> - a response object
+
+
+| Param | Type | Required | Description |
+| --- | --- | --- | --- |
+| validator | <code>string</code> | Yes | the address of the validator |
+| amount | <code>float</code> | Yes | the amount of HYPE to delegate or undelegate |
+| isUndelegate | <code>boolean</code> | No | true to undelegate, false (default) to delegate |
+| params | <code>object</code> | No | extra parameters specific to the exchange API endpoint |
+
+**Supported exchanges:**
+[hyperliquid](/exchanges/hyperliquid.md#tokendelegate)
+
+---
+
 <a name="transfer" id="transfer"></a>
 
 ## transfer
@@ -7703,6 +7999,7 @@ unWatches best bid & ask for symbols
 [binance](/exchanges/binance.md#unwatchbidsasks)
 [bybit](/exchanges/bybit.md#unwatchbidsasks)
 [coinbaseinternational](/exchanges/coinbaseinternational.md#unwatchbidsasks)
+[hyperliquid](/exchanges/hyperliquid.md#unwatchbidsasks)
 [mexc](/exchanges/mexc.md#unwatchbidsasks)
 [nado](/exchanges/nado.md#unwatchbidsasks)
 [weex](/exchanges/weex.md#unwatchbidsasks)
@@ -7804,20 +8101,20 @@ watches the mark price for all markets
 <a name="unWatchMyTrades" id="unwatchmytrades"></a>
 
 ## unWatchMyTrades
-unWatches information on multiple trades made by the user
+unsubscribes from the user trades channel, the subscription is account-wide so all symbols are unsubscribed
 
 **Kind**: instance   
-**Returns**: <code>Array&lt;object&gt;</code> - a list of [order structures](https://docs.ccxt.com/?id=order-structure)
+**Returns**: <code>any</code> - status of the unwatch request
 
 
 | Param | Type | Required | Description |
 | --- | --- | --- | --- |
-| symbol | <code>string</code> | Yes | unified market symbol of the market orders were made in |
+| symbol | <code>string</code> | No | not used by bullish unWatchMyTrades |
 | params | <code>object</code> | No | extra parameters specific to the exchange API endpoint |
-| params.unifiedMargin | <code>boolean</code> | No | use unified margin account |
-| params.executionFast | <code>boolean</code> | No | use fast execution |
+| params.tradingAccountId | <code>string</code> | No | the trading account id the subscription was opened with |
 
 **Supported exchanges:**
+[bullish](/exchanges/bullish.md#unwatchmytrades)
 [bybit](/exchanges/bybit.md#unwatchmytrades)
 [coinbaseinternational](/exchanges/coinbaseinternational.md#unwatchmytrades)
 [derive](/exchanges/derive.md#unwatchmytrades)
@@ -7858,7 +8155,6 @@ unWatches historical candlestick data containing the open, high, low, and close 
 [cryptocom](/exchanges/cryptocom.md#unwatchohlcv)
 [deepcoin](/exchanges/deepcoin.md#unwatchohlcv)
 [dydx](/exchanges/dydx.md#unwatchohlcv)
-[gate](/exchanges/gate.md#unwatchohlcv)
 [htx](/exchanges/htx.md#unwatchohlcv)
 [hyperliquid](/exchanges/hyperliquid.md#unwatchohlcv)
 [kucoin](/exchanges/kucoin.md#unwatchohlcv)
@@ -7922,13 +8218,13 @@ unsubscribe from the orderbook channel
 [bingx](/exchanges/bingx.md#unwatchorderbook)
 [bitget](/exchanges/bitget.md#unwatchorderbook)
 [bitvavo](/exchanges/bitvavo.md#unwatchorderbook)
+[bullish](/exchanges/bullish.md#unwatchorderbook)
 [bybit](/exchanges/bybit.md#unwatchorderbook)
 [coinbaseinternational](/exchanges/coinbaseinternational.md#unwatchorderbook)
 [cryptocom](/exchanges/cryptocom.md#unwatchorderbook)
 [deepcoin](/exchanges/deepcoin.md#unwatchorderbook)
 [derive](/exchanges/derive.md#unwatchorderbook)
 [dydx](/exchanges/dydx.md#unwatchorderbook)
-[gate](/exchanges/gate.md#unwatchorderbook)
 [htx](/exchanges/htx.md#unwatchorderbook)
 [hyperliquid](/exchanges/hyperliquid.md#unwatchorderbook)
 [kucoin](/exchanges/kucoin.md#unwatchorderbook)
@@ -7989,6 +8285,7 @@ unWatches information on multiple orders made by the user
 
 **Supported exchanges:**
 [backpack](/exchanges/backpack.md#unwatchorders)
+[bullish](/exchanges/bullish.md#unwatchorders)
 [bybit](/exchanges/bybit.md#unwatchorders)
 [coinbaseinternational](/exchanges/coinbaseinternational.md#unwatchorders)
 [derive](/exchanges/derive.md#unwatchorders)
@@ -8016,6 +8313,7 @@ unWatches from the stream channel
 
 **Supported exchanges:**
 [backpack](/exchanges/backpack.md#unwatchpositions)
+[bullish](/exchanges/bullish.md#unwatchpositions)
 [bybit](/exchanges/bybit.md#unwatchpositions)
 [coinbaseinternational](/exchanges/coinbaseinternational.md#unwatchpositions)
 [hyperliquid](/exchanges/hyperliquid.md#unwatchpositions)
@@ -8117,13 +8415,14 @@ unsubscribe from the trades channel
 [bitget](/exchanges/bitget.md#unwatchtrades)
 [bitvavo](/exchanges/bitvavo.md#unwatchtrades)
 [blofin](/exchanges/blofin.md#unwatchtrades)
+[bullish](/exchanges/bullish.md#unwatchtrades)
 [bybit](/exchanges/bybit.md#unwatchtrades)
 [coinbaseinternational](/exchanges/coinbaseinternational.md#unwatchtrades)
 [cryptocom](/exchanges/cryptocom.md#unwatchtrades)
 [deepcoin](/exchanges/deepcoin.md#unwatchtrades)
 [derive](/exchanges/derive.md#unwatchtrades)
 [dydx](/exchanges/dydx.md#unwatchtrades)
-[gate](/exchanges/gate.md#unwatchtrades)
+[hollaex](/exchanges/hollaex.md#unwatchtrades)
 [htx](/exchanges/htx.md#unwatchtrades)
 [hyperliquid](/exchanges/hyperliquid.md#unwatchtrades)
 [kucoin](/exchanges/kucoin.md#unwatchtrades)
@@ -8161,7 +8460,6 @@ unsubscribe from the trades channel
 [bybit](/exchanges/bybit.md#unwatchtradesforsymbols)
 [coinbaseinternational](/exchanges/coinbaseinternational.md#unwatchtradesforsymbols)
 [cryptocom](/exchanges/cryptocom.md#unwatchtradesforsymbols)
-[gate](/exchanges/gate.md#unwatchtradesforsymbols)
 [kucoin](/exchanges/kucoin.md#unwatchtradesforsymbols)
 [nado](/exchanges/nado.md#unwatchtradesforsymbols)
 [okx](/exchanges/okx.md#unwatchtradesforsymbols)
@@ -8184,6 +8482,26 @@ upgrades the account to unified trade account *warning* this is irreversible
 
 **Supported exchanges:**
 [bybit](/exchanges/bybit.md#upgradeunifiedtradeaccount)
+
+---
+
+<a name="usdSend" id="usdsend"></a>
+
+## usdSend
+sends USDC from the perp balance to another address on hyperliquid, it does not go through the EVM bridge, the request must be signed with the private key of the main wallet
+
+**Kind**: instance   
+**Returns**: <code>object</code> - a response object
+
+
+| Param | Type | Required | Description |
+| --- | --- | --- | --- |
+| amount | <code>float</code> | Yes | the amount of USDC to send |
+| address | <code>string</code> | Yes | the address to send to |
+| params | <code>object</code> | No | extra parameters specific to the exchange API endpoint |
+
+**Supported exchanges:**
+[hyperliquid](/exchanges/hyperliquid.md#usdsend)
 
 ---
 
@@ -8240,7 +8558,7 @@ query for balance and get the amount of funds available for trading or funds loc
 [deribit](/exchanges/deribit.md#watchbalance)
 [derive](/exchanges/derive.md#watchbalance)
 [extended](/exchanges/extended.md#watchbalance)
-[gate](/exchanges/gate.md#watchbalance)
+[foxbit](/exchanges/foxbit.md#watchbalance)
 [hashkey](/exchanges/hashkey.md#watchbalance)
 [hollaex](/exchanges/hollaex.md#watchbalance)
 [htx](/exchanges/htx.md#watchbalance)
@@ -8287,8 +8605,8 @@ watches best bid & ask for symbols
 [cryptocom](/exchanges/cryptocom.md#watchbidsasks)
 [deribit](/exchanges/deribit.md#watchbidsasks)
 [derive](/exchanges/derive.md#watchbidsasks)
-[gate](/exchanges/gate.md#watchbidsasks)
 [gemini](/exchanges/gemini.md#watchbidsasks)
+[hyperliquid](/exchanges/hyperliquid.md#watchbidsasks)
 [kucoin](/exchanges/kucoin.md#watchbidsasks)
 [mexc](/exchanges/mexc.md#watchbidsasks)
 [modetrade](/exchanges/modetrade.md#watchbidsasks)
@@ -8459,7 +8777,6 @@ watch the private liquidations of a trading pair
 
 **Supported exchanges:**
 [binance](/exchanges/binance.md#watchmyliquidations)
-[gate](/exchanges/gate.md#watchmyliquidations)
 [hyperliquid](/exchanges/hyperliquid.md#watchmyliquidations)
 
 ---
@@ -8482,7 +8799,6 @@ watch the private liquidations of a trading pair
 
 **Supported exchanges:**
 [binance](/exchanges/binance.md#watchmyliquidationsforsymbols)
-[gate](/exchanges/gate.md#watchmyliquidationsforsymbols)
 [hyperliquid](/exchanges/hyperliquid.md#watchmyliquidationsforsymbols)
 [okx](/exchanges/okx.md#watchmyliquidationsforsymbols)
 
@@ -8525,7 +8841,7 @@ watches information on multiple trades made by the user
 [deribit](/exchanges/deribit.md#watchmytrades)
 [derive](/exchanges/derive.md#watchmytrades)
 [extended](/exchanges/extended.md#watchmytrades)
-[gate](/exchanges/gate.md#watchmytrades)
+[foxbit](/exchanges/foxbit.md#watchmytrades)
 [grvt](/exchanges/grvt.md#watchmytrades)
 [hashkey](/exchanges/hashkey.md#watchmytrades)
 [hollaex](/exchanges/hollaex.md#watchmytrades)
@@ -8587,7 +8903,7 @@ watches historical candlestick data containing the open, high, low, and close pr
 [deribit](/exchanges/deribit.md#watchohlcv)
 [dydx](/exchanges/dydx.md#watchohlcv)
 [extended](/exchanges/extended.md#watchohlcv)
-[gate](/exchanges/gate.md#watchohlcv)
+[foxbit](/exchanges/foxbit.md#watchohlcv)
 [gemini](/exchanges/gemini.md#watchohlcv)
 [grvt](/exchanges/grvt.md#watchohlcv)
 [hashkey](/exchanges/hashkey.md#watchohlcv)
@@ -8688,7 +9004,7 @@ watches information on open orders with bid (buy) and ask (sell) prices, volumes
 [derive](/exchanges/derive.md#watchorderbook)
 [dydx](/exchanges/dydx.md#watchorderbook)
 [extended](/exchanges/extended.md#watchorderbook)
-[gate](/exchanges/gate.md#watchorderbook)
+[foxbit](/exchanges/foxbit.md#watchorderbook)
 [gemini](/exchanges/gemini.md#watchorderbook)
 [grvt](/exchanges/grvt.md#watchorderbook)
 [hashkey](/exchanges/hashkey.md#watchorderbook)
@@ -8791,7 +9107,7 @@ watches information on multiple orders made by the user
 [deribit](/exchanges/deribit.md#watchorders)
 [derive](/exchanges/derive.md#watchorders)
 [extended](/exchanges/extended.md#watchorders)
-[gate](/exchanges/gate.md#watchorders)
+[foxbit](/exchanges/foxbit.md#watchorders)
 [grvt](/exchanges/grvt.md#watchorders)
 [hashkey](/exchanges/hashkey.md#watchorders)
 [hollaex](/exchanges/hollaex.md#watchorders)
@@ -8887,7 +9203,6 @@ watch all open positions
 [deepcoin](/exchanges/deepcoin.md#watchpositions)
 [derive](/exchanges/derive.md#watchpositions)
 [extended](/exchanges/extended.md#watchpositions)
-[gate](/exchanges/gate.md#watchpositions)
 [grvt](/exchanges/grvt.md#watchpositions)
 [hashkey](/exchanges/hashkey.md#watchpositions)
 [htx](/exchanges/htx.md#watchpositions)
@@ -8941,7 +9256,7 @@ watches a price ticker, a statistical calculation with the information calculate
 [deepcoin](/exchanges/deepcoin.md#watchticker)
 [deribit](/exchanges/deribit.md#watchticker)
 [derive](/exchanges/derive.md#watchticker)
-[gate](/exchanges/gate.md#watchticker)
+[foxbit](/exchanges/foxbit.md#watchticker)
 [grvt](/exchanges/grvt.md#watchticker)
 [hashkey](/exchanges/hashkey.md#watchticker)
 [htx](/exchanges/htx.md#watchticker)
@@ -8993,7 +9308,6 @@ watches a price ticker, a statistical calculation with the information calculate
 [coinbaseinternational](/exchanges/coinbaseinternational.md#watchtickers)
 [cryptocom](/exchanges/cryptocom.md#watchtickers)
 [deribit](/exchanges/deribit.md#watchtickers)
-[gate](/exchanges/gate.md#watchtickers)
 [grvt](/exchanges/grvt.md#watchtickers)
 [hyperliquid](/exchanges/hyperliquid.md#watchtickers)
 [kucoin](/exchanges/kucoin.md#watchtickers)
@@ -9058,7 +9372,7 @@ watches information on multiple trades made in a market
 [derive](/exchanges/derive.md#watchtrades)
 [dydx](/exchanges/dydx.md#watchtrades)
 [extended](/exchanges/extended.md#watchtrades)
-[gate](/exchanges/gate.md#watchtrades)
+[foxbit](/exchanges/foxbit.md#watchtrades)
 [gemini](/exchanges/gemini.md#watchtrades)
 [grvt](/exchanges/grvt.md#watchtrades)
 [hashkey](/exchanges/hashkey.md#watchtrades)
@@ -9113,7 +9427,6 @@ get the list of most recent trades for a list of symbols
 [coinbaseinternational](/exchanges/coinbaseinternational.md#watchtradesforsymbols)
 [cryptocom](/exchanges/cryptocom.md#watchtradesforsymbols)
 [deribit](/exchanges/deribit.md#watchtradesforsymbols)
-[gate](/exchanges/gate.md#watchtradesforsymbols)
 [gemini](/exchanges/gemini.md#watchtradesforsymbols)
 [grvt](/exchanges/grvt.md#watchtradesforsymbols)
 [kucoin](/exchanges/kucoin.md#watchtradesforsymbols)

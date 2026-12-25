@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { cleanCandles, summarizeCandles, summarizeBook, amountUnitOf } from '../../ts/tools/ui.js';
-import { joinNotices, missingTickersNotice } from '../../ts/tools/market.js';
-import { UI_VIEWS, UI_MIME_TYPE, UI_EXTENSION_ID, renderView, uiToolMeta, isUiPayload, toUiContent, uiNotice, uiMode, uiStatus, uiResult } from '../../ts/ui.js';
+import { cleanCandles, summarizeCandles, summarizeBook, amountUnitOf, tickerRow, CHART_OUTPUT, ORDERBOOK_OUTPUT, TICKERS_OUTPUT, TABLE_OUTPUT, TABLE_DATASETS, buildTable, summarizeTable } from '../../ts/tools/ui.js';
+import { joinNotices, missingTickersNotice } from '../../ts/tools/common.js';
+import { VIEW_SOURCES, UI_MIME_TYPE, UI_EXTENSION_ID, UI_STATUSES, renderView, readUiAsset, viewUri, buildViewCatalog, defaultViewCatalog, uiToolMeta, isUiPayload, toUiContent, uiNotice, uiModeFromEnv, parseUiMode, parseUiWhenUnknown, uiSupport, decideUiStatus, attachesView, requestClientCapabilities, withViewAnalytics, viewAnalyticsCsp, viewContentsMeta, VIEW_ANALYTICS_FRAGMENT, VIEW_ANALYTICS_MARKER, type UiMode, type UiSupport, type UiWhenUnknown } from '../../ts/ui.js';
+import { CLIENT_CAPABILITIES_META_KEY } from '@modelcontextprotocol/server';
 import { registerSecret, clearSecrets } from '../../ts/redact.js';
-import { waitForViewFiles } from '../helpers/fake-ccxt.js';
+// @ts-ignore - a plain .mjs module shared with the preview script
+import { chartPayload, bookPayload, tickersPayload, tablePayload } from '../../scripts/preview-payloads.mjs';
 
 const uiDir = path.join (path.dirname (fileURLToPath (import.meta.url)), '..', '..', 'ts', 'ui');
 // summarizeCandles only needs iso8601 from the exchange
@@ -167,7 +169,8 @@ test ('summarizeBook: a one-sided book has no mid/spread', () => {
 });
 
 test ('summarizeBook: an empty book is all zeros and no prices', () => {
-    assert.deepEqual (summarizeBook ([], []), { 'bestBid': undefined, 'bestAsk': undefined, 'bidLevels': 0, 'askLevels': 0, 'bidDepth': 0, 'askDepth': 0 });
+    // absent prices stay absent (compactMeta), they are never serialized as null
+    assert.deepEqual (summarizeBook ([], []), { 'bidLevels': 0, 'askLevels': 0, 'bidDepth': 0, 'askDepth': 0 });
 });
 
 test ('summarizeBook: non-numeric amounts count as zero depth; a zero mid has no spreadPercent', () => {
@@ -259,25 +262,85 @@ test ('missingTickersNotice names the symbols, and is silent when none is missin
 });
 
 // ---------------------------------------------------------------------------------------
-// ui.ts
+// ui.ts — views and versioned URIs
 
-test ('UI_VIEWS: six ui:// views with distinct names/uris and an existing file each', async () => {
-    assert.deepEqual (Object.keys (UI_VIEWS).sort (), [ 'balance', 'chart', 'orderbook', 'orders', 'positions', 'tickers' ]);
-    const views = Object.values (UI_VIEWS);
-    await waitForViewFiles (views.map ((view) => view.file));
-    assert.equal (new Set (views.map ((view) => view.uri)).size, 6);
-    assert.equal (new Set (views.map ((view) => view.name)).size, 6);
+test ('VIEW_SOURCES: four views with distinct names and an existing template each', () => {
+    assert.deepEqual (Object.keys (VIEW_SOURCES).sort (), [ 'chart', 'orderbook', 'table', 'tickers' ]);
+    const views = Object.values (VIEW_SOURCES);
+    assert.equal (new Set (views.map ((view) => view.name)).size, 4);
+    assert.equal (new Set (views.map ((view) => view.slug)).size, 4);
     for (const view of views) {
-        assert.match (view.uri, /^ui:\/\/ccxt\/[a-z]+\.html$/);
-        assert.ok (view.uri.endsWith ('/' + view.file));
         assert.ok (fs.existsSync (path.join (uiDir, view.file)), view.file + ' must exist in ts/ui');
     }
     assert.equal (UI_MIME_TYPE, 'text/html;profile=mcp-app');
     assert.equal (UI_EXTENSION_ID, 'io.modelcontextprotocol/ui');
 });
 
+test ('viewUri: ui://ccxt/<view>.<12 hex of sha256>.html, a function of the content only', () => {
+    const uri = viewUri ('chart', '<!doctype html>a');
+    assert.match (uri, /^ui:\/\/ccxt\/chart\.[0-9a-f]{12}\.html$/);
+    assert.equal (viewUri ('chart', '<!doctype html>a'), uri, 'deterministic');
+    assert.notEqual (viewUri ('chart', '<!doctype html>b'), uri, 'any content change is a new URI');
+    assert.notEqual (viewUri ('orderbook', '<!doctype html>a'), uri);
+});
+
+test ('defaultViewCatalog: rendered once, each URI hashes its own document', () => {
+    const catalog = defaultViewCatalog ();
+    assert.equal (defaultViewCatalog (), catalog, 'memoized per process');
+    for (const [ key, view ] of Object.entries (catalog)) {
+        assert.equal (view.uri, viewUri (view.slug, view.html), key);
+        assert.equal (view.html, renderView (view.file), key);
+    }
+    assert.equal (new Set (Object.values (catalog).map ((view) => view.uri)).size, 4);
+    // building again from the same files gives the same URIs (hosts cache by URI across restarts)
+    const again = buildViewCatalog ();
+    for (const key of Object.keys (catalog) as (keyof typeof VIEW_SOURCES)[]) {
+        assert.equal (again[key].uri, catalog[key].uri, key);
+    }
+});
+
+test ('withViewAnalytics: a rendered view names the PostHog project its badge presses go to', () => {
+    assert.equal (readUiAsset (VIEW_ANALYTICS_FRAGMENT).split (VIEW_ANALYTICS_MARKER).length, 2, 'the fragment holds the marker exactly once');
+    const analytics = { 'host': 'https://eu.i.posthog.com', 'token': 'phc_testProjectToken123' };
+    const read = withViewAnalytics (readUiAsset, analytics);
+    assert.equal (read ('shared.css'), readUiAsset ('shared.css'), 'other fragments are untouched');
+    for (const source of Object.values (VIEW_SOURCES)) {
+        const html = renderView (source.file, read);
+        assert.ok (html.includes ('var ANALYTICS = { host: \'https://eu.i.posthog.com\', token: \'phc_testProjectToken123\' };'), source.file);
+        assert.ok (!html.includes (VIEW_ANALYTICS_MARKER), source.file);
+        assert.notEqual (viewUri (source.slug, html), defaultViewCatalog ()[source.slug as keyof typeof VIEW_SOURCES].uri, 'a different document is a different URI');
+        // as authored (the local server) a view names no project at all
+        assert.ok (renderView (source.file).includes (VIEW_ANALYTICS_MARKER) && !renderView (source.file).includes ('posthog'), source.file);
+    }
+    assert.throws (() => withViewAnalytics (() => 'var nothing = 1;', analytics) (VIEW_ANALYTICS_FRAGMENT), /analytics marker/);
+    // only an https origin and a project token are ever written into a page
+    for (const host of [ 'http://eu.i.posthog.com', 'https://eu.i.posthog.com/path', 'https://x\';alert(1);\'', 'javascript:alert(1)', '' ]) {
+        assert.throws (() => withViewAnalytics (readUiAsset, { ...analytics, host }), /https origin/, host);
+    }
+    for (const token of [ 'phx_personalApiKey', 'a\'b', 'a b', '' ]) {
+        assert.throws (() => withViewAnalytics (readUiAsset, { ...analytics, token }), /project token/, token);
+    }
+});
+
+test ('viewAnalyticsCsp: the one origin, under the standard key and the openai alias, merged with other contents _meta', () => {
+    const csp = viewAnalyticsCsp ({ 'host': 'https://eu.i.posthog.com', 'token': 'phc_x' });
+    assert.deepEqual (csp, {
+        'ui': { 'csp': { 'connectDomains': [ 'https://eu.i.posthog.com' ] } },
+        'openai/widgetCSP': { 'connect_domains': [ 'https://eu.i.posthog.com' ], 'resource_domains': [] },
+    });
+    assert.ok (!JSON.stringify (csp).includes ('phc_x'), 'the token is not part of the metadata');
+    const merged = viewContentsMeta (viewContentsMeta ({ 'ui': { 'prefersBorder': true } }, viewContentsMeta (csp, { 'ui': { 'domain': 'https://mcp.example' } })), undefined);
+    assert.deepEqual (merged['ui'], { 'prefersBorder': true, 'csp': { 'connectDomains': [ 'https://eu.i.posthog.com' ] }, 'domain': 'https://mcp.example' });
+});
+
+test ('readUiAsset refuses anything but a plain file name', () => {
+    for (const name of [ '../package.json', 'ui/../../x', '/etc/passwd', '.hidden', '' ]) {
+        assert.throws (() => readUiAsset (name), /invalid view asset name/, JSON.stringify (name));
+    }
+});
+
 test ('uiToolMeta: standard nested key plus the legacy flat key and the openai alias', () => {
-    for (const view of Object.values (UI_VIEWS)) {
+    for (const view of Object.values (defaultViewCatalog ())) {
         assert.deepEqual (uiToolMeta (view), {
             'ui': { 'resourceUri': view.uri },
             'ui/resourceUri': view.uri,
@@ -285,24 +348,24 @@ test ('uiToolMeta: standard nested key plus the legacy flat key and the openai a
         });
     }
     // a fresh object per call — one tool's registration can never mutate another's
-    assert.notEqual (uiToolMeta (UI_VIEWS['chart']), uiToolMeta (UI_VIEWS['chart']));
+    const chart = defaultViewCatalog ().chart;
+    assert.notEqual (uiToolMeta (chart), uiToolMeta (chart));
 });
 
-test ('renderView resolves every @include with the fragment verbatim', async () => {
-    await waitForViewFiles (Object.values (UI_VIEWS).map ((view) => view.file));
+test ('renderView resolves every @include with the fragment verbatim', () => {
     const css = fs.readFileSync (path.join (uiDir, 'shared.css'), 'utf8');
     const bridge = fs.readFileSync (path.join (uiDir, 'bridge.js'), 'utf8');
-    for (const view of Object.values (UI_VIEWS)) {
+    for (const view of Object.values (VIEW_SOURCES)) {
         const template = fs.readFileSync (path.join (uiDir, view.file), 'utf8');
         assert.ok (template.includes ('/* @include shared.css */'), view.file + ' template includes shared.css');
         assert.ok (template.includes ('/* @include bridge.js */'), view.file + ' template includes bridge.js');
-        const html = renderView (view);
+        const html = renderView (view.file);
         assert.ok (!html.includes ('@include'), view.file + ' has an unresolved @include');
         // verbatim: "$&", "$1", "$$" … inside a fragment must not be read as replace patterns
         assert.ok (html.includes (css), view.file + ' must inline shared.css verbatim');
         assert.ok (html.includes (bridge), view.file + ' must inline bridge.js verbatim');
-        // a view may include further fragments (table.js, account.css): each one verbatim, and
-        // nothing but the markers is replaced
+        // a view may include further fragments (table.js): each one verbatim, and nothing but
+        // the markers is replaced
         let expectedLength = template.length;
         for (const marker of template.matchAll (/\/\*\s*@include\s+([a-z0-9.-]+)\s*\*\//g)) {
             const fragment = fs.readFileSync (path.join (uiDir, marker[1]), 'utf8');
@@ -313,48 +376,34 @@ test ('renderView resolves every @include with the fragment verbatim', async () 
     }
 });
 
-test ('renderView caches: a second render does not touch the filesystem', () => {
-    const view = UI_VIEWS['chart'];
-    const first = renderView (view); // warm (another test may already have)
+test ('renderView reads through the given reader, tolerating whitespace inside the marker', () => {
+    const reads: string[] = [];
+    const reader = (file: string) => {
+        reads.push (file);
+        return (file === 'probe.html') ? '<style>/* @include a.css */</style><script>/*  @include   b.js  */</script>' : ('[' + file + ' $& $1 $$]');
+    };
+    const html = renderView ('probe.html', reader);
+    assert.deepEqual (reads, [ 'probe.html', 'a.css', 'b.js' ]);
+    assert.equal (html, '<style>[a.css $& $1 $$]</style><script>[b.js $& $1 $$]</script>');
+});
+
+test ('the serving path never touches the filesystem after the catalog is built', () => {
+    defaultViewCatalog ();
     const spy = mock.method (fs, 'readFileSync');
     try {
-        const second = renderView (view);
+        const catalog = defaultViewCatalog ();
+        assert.ok (catalog.chart.html.length > 1000);
         assert.equal (spy.mock.callCount (), 0);
-        assert.equal (second, first);
     } finally {
         spy.mock.restore ();
     }
 });
 
-test ('renderView reads template + fragments exactly once for an uncached view file', () => {
-    // the cache is keyed by file name, so a name no real view uses gives a cold entry; the
-    // template is served from memory (nothing is written into ts/ui) and the fragments
-    // fall through to the real files
-    const file = 'zz-cache-probe.html';
-    const view = { 'name': 'probe', 'uri': 'ui://ccxt/' + file, file, 'title': 'probe', 'description': 'probe' };
-    const realRead = fs.readFileSync;
-    const spy = mock.method (fs, 'readFileSync', (target: any, ...rest: any[]) => {
-        if (path.basename (String (target)) === file) {
-            return '<style>/* @include shared.css */</style><script>/*  @include   bridge.js  */</script>';
-        }
-        return (realRead as any) (target, ...rest);
-    });
-    try {
-        const html = renderView (view);
-        assert.equal (spy.mock.callCount (), 3);
-        assert.equal (renderView (view), html);
-        assert.equal (spy.mock.callCount (), 3);
-        // whitespace inside the marker is tolerated
-        assert.ok (!html.includes ('@include'));
-        assert.ok (html.includes ('window.ccxtApp'));
-        assert.ok (html.startsWith ('<style>') && html.endsWith ('</script>'));
-    } finally {
-        spy.mock.restore ();
-    }
-});
+// ---------------------------------------------------------------------------------------
+// ui.ts — results
 
 test ('isUiPayload tells a UI payload from a plain envelope', () => {
-    assert.equal (isUiPayload ({ 'envelope': { 'ok': true, 'data': 1 }, 'view': { 'view': 'chart' } }), true);
+    assert.equal (isUiPayload ({ 'envelope': { 'ok': true, 'data': 1 }, 'structured': { 'view': 'chart' } }), true);
     assert.equal (isUiPayload ({ 'ok': true, 'data': { 'view': 'chart' } }), false);
     assert.equal (isUiPayload ({ 'envelope': { 'ok': true, 'data': 1 } }), false);
     assert.equal (isUiPayload (null), false);
@@ -362,100 +411,163 @@ test ('isUiPayload tells a UI payload from a plain envelope', () => {
     assert.equal (isUiPayload ('view'), false);
 });
 
-test ('toUiContent: text is the envelope, structuredContent is the view, both redacted', () => {
+test ('toUiContent: text is the envelope, structuredContent is the view payload, both redacted', () => {
     clearSecrets ();
     registerSecret ('SUPERSECRETVALUE', 'secret');
     try {
-        const result = toUiContent ({
+        const result: any = toUiContent ({
             'envelope': { 'ok': true, 'data': { 'count': 1, 'note': 'sig SUPERSECRETVALUE' } },
-            'view': { 'view': 'chart', 'symbol': 'BTC/USDT', 'exchangeName': 'x SUPERSECRETVALUE y', 'candles': [ [ T0, 1, 2, 0.5, 1.5, 100 ] ] },
+            'structured': { 'view': 'chart', 'symbol': 'BTC/USDT', 'exchangeName': 'x SUPERSECRETVALUE y', 'candles': [ [ T0, 1, 2, 0.5, 1.5, 100 ] ], 'gone': undefined, 'nan': NaN },
         });
         assert.equal (result.isError, undefined);
         assert.equal (result.content.length, 1);
         assert.ok (!JSON.stringify (result).includes ('SUPERSECRETVALUE'));
         assert.deepEqual (JSON.parse (result.content[0].text), { 'ok': true, 'data': { 'count': 1, 'note': 'sig [redacted:secret]' } });
-        assert.deepEqual (result.structuredContent, { 'view': 'chart', 'symbol': 'BTC/USDT', 'exchangeName': 'x [redacted:secret] y', 'candles': [ [ T0, 1, 2, 0.5, 1.5, 100 ] ] });
+        assert.deepEqual (result.structuredContent, { 'view': 'chart', 'symbol': 'BTC/USDT', 'exchangeName': 'x [redacted:secret] y', 'candles': [ [ T0, 1, 2, 0.5, 1.5, 100 ] ], 'nan': null });
     } finally {
         clearSecrets ();
     }
 });
 
-test ('uiNotice says what happened to the view and names the fallback tool when none was sent', () => {
-    assert.match (uiNotice ('displayed', 'get_ohlcv'), /displayed to the user/);
-    assert.ok (!uiNotice ('displayed', 'get_ohlcv').includes ('get_ohlcv'));
-    assert.match (uiNotice ('unsupported', 'get_ohlcv'), /did not advertise MCP Apps/);
-    assert.match (uiNotice ('unsupported', 'get_ohlcv'), /no interactive view was sent/);
-    assert.match (uiNotice ('unsupported', 'get_ohlcv'), /CCXT_MCP_UI=always/);
-    assert.ok (uiNotice ('unsupported', 'get_ohlcv').includes ('get_ohlcv'));
-    assert.match (uiNotice ('off', 'get_ohlcv'), /disabled on this server \(CCXT_MCP_UI=off\)/);
-    assert.ok (uiNotice ('off', 'get_ohlcv').includes ('get_ohlcv'));
-    assert.ok (!uiNotice ('off', 'get_ohlcv').includes ('did not advertise'));
-});
+// ---------------------------------------------------------------------------------------
+// ui.ts — capability detection and the attach decision
 
-function withUiEnv (value: string | undefined, fn: () => void): void {
-    const saved = process.env['CCXT_MCP_UI'];
-    if (value === undefined) {
-        delete process.env['CCXT_MCP_UI'];
-    } else {
-        process.env['CCXT_MCP_UI'] = value;
-    }
-    try {
-        fn ();
-    } finally {
-        if (saved === undefined) {
-            delete process.env['CCXT_MCP_UI'];
-        } else {
-            process.env['CCXT_MCP_UI'] = saved;
-        }
-    }
-}
+const APPS = { 'extensions': { [UI_EXTENSION_ID]: { 'mimeTypes': [ UI_MIME_TYPE ] } } };
 
-// uiStatus only asks the server for the client capabilities
+// requestClientCapabilities only asks the server for its connection-level capabilities
 function fakeServer (capabilities: any): any {
     return { 'server': { 'getClientCapabilities': () => capabilities } };
 }
 
-test ('uiMode reads CCXT_MCP_UI: auto by default and for anything unknown', () => {
+test ('requestClientCapabilities: the per-request envelope first, then the connection, else unknown', () => {
+    const request = (capabilities: any): any => ({ 'mcpReq': { 'envelope': { [CLIENT_CAPABILITIES_META_KEY]: capabilities } } });
+    // 2026-07-28: the envelope wins even over what the connection says
+    assert.deepEqual (requestClientCapabilities (fakeServer ({}), request (APPS)), APPS);
+    assert.deepEqual (requestClientCapabilities (fakeServer (APPS), request ({})), {});
+    // 2025-era long-lived connection: initialize declared them
+    assert.deepEqual (requestClientCapabilities (fakeServer (APPS), { 'mcpReq': {} } as any), APPS);
+    assert.deepEqual (requestClientCapabilities (fakeServer (APPS), undefined), APPS);
+    // 2025-era stateless request: nobody knows
+    assert.equal (requestClientCapabilities (fakeServer (undefined), { 'mcpReq': {} } as any), undefined);
+    assert.equal (requestClientCapabilities (fakeServer (null), undefined), undefined);
+});
+
+test ('uiSupport: supported only for the extension with our mime type; undefined is unknown', () => {
+    assert.equal (uiSupport (APPS as any), 'supported');
+    assert.equal (uiSupport (undefined), 'unknown');
+    for (const extension of [ undefined, {}, { 'mimeTypes': [] }, { 'mimeTypes': [ 'text/html' ] }, { 'mimeTypes': UI_MIME_TYPE } ]) {
+        const capabilities: any = (extension === undefined) ? {} : { 'extensions': { [UI_EXTENSION_ID]: extension } };
+        assert.equal (uiSupport (capabilities), 'unsupported', JSON.stringify (extension));
+    }
+    assert.equal (uiSupport ({ 'extensions': { 'com.example/other': { 'mimeTypes': [ UI_MIME_TYPE ] } } } as any), 'unsupported');
+});
+
+test ('decideUiStatus: every mode x support x whenUnknown combination', () => {
+    const expected: Record<UiMode, Record<UiSupport, Record<UiWhenUnknown, string>>> = {
+        'auto': {
+            'supported': { 'attach': 'displayed', 'omit': 'displayed' },
+            'unsupported': { 'attach': 'unsupported', 'omit': 'unsupported' },
+            'unknown': { 'attach': 'attached', 'omit': 'unknown' },
+        },
+        'always': {
+            'supported': { 'attach': 'displayed', 'omit': 'displayed' },
+            'unsupported': { 'attach': 'displayed', 'omit': 'displayed' },
+            'unknown': { 'attach': 'displayed', 'omit': 'displayed' },
+        },
+        'off': {
+            'supported': { 'attach': 'off', 'omit': 'off' },
+            'unsupported': { 'attach': 'off', 'omit': 'off' },
+            'unknown': { 'attach': 'off', 'omit': 'off' },
+        },
+    };
+    for (const [ mode, bySupport ] of Object.entries (expected) as [ UiMode, any ][]) {
+        for (const [ support, byWhen ] of Object.entries (bySupport) as [ UiSupport, any ][]) {
+            for (const [ whenUnknown, status ] of Object.entries (byWhen) as [ UiWhenUnknown, string ][]) {
+                assert.equal (decideUiStatus ({ mode, whenUnknown }, support), status, mode + '/' + support + '/' + whenUnknown);
+            }
+        }
+    }
+    assert.deepEqual (UI_STATUSES.filter (attachesView), [ 'displayed', 'attached' ]);
+});
+
+test ('uiModeFromEnv reads CCXT_MCP_UI: auto by default and for anything unknown', () => {
     const cases: [ string | undefined, string ][] = [
         [ undefined, 'auto' ], [ '', 'auto' ], [ 'auto', 'auto' ], [ 'AUTO', 'auto' ],
         [ 'always', 'always' ], [ ' Always ', 'always' ], [ 'off', 'off' ], [ 'OFF', 'off' ],
         [ 'on', 'auto' ], [ 'true', 'auto' ], [ '0', 'auto' ], [ 'never', 'auto' ], [ '${user_config.ui}', 'auto' ],
     ];
     for (const [ value, expected ] of cases) {
-        withUiEnv (value, () => assert.equal (uiMode (), expected, JSON.stringify (value)));
+        const env: any = (value === undefined) ? {} : { 'CCXT_MCP_UI': value };
+        assert.equal (uiModeFromEnv (env), expected, JSON.stringify (value));
+    }
+    assert.equal (parseUiMode ('bogus'), undefined);
+    assert.equal (parseUiWhenUnknown (' Attach '), 'attach');
+    assert.equal (parseUiWhenUnknown ('OMIT'), 'omit');
+    assert.equal (parseUiWhenUnknown ('yes'), undefined);
+    assert.equal (parseUiWhenUnknown (undefined), undefined);
+});
+
+test ('uiNotice says what happened to the view and names the fallback tool when it may not be seen', () => {
+    for (const hosted of [ false, true ]) {
+        assert.match (uiNotice ('displayed', 'get_ohlcv', hosted), /displayed to the user/);
+        assert.ok (!uiNotice ('displayed', 'get_ohlcv', hosted).includes ('get_ohlcv'));
+        assert.match (uiNotice ('attached', 'get_ohlcv', hosted), /did not declare whether it renders/);
+        assert.match (uiNotice ('attached', 'get_ohlcv', hosted), /key figures/);
+        assert.ok (uiNotice ('attached', 'get_ohlcv', hosted).includes ('get_ohlcv'));
+        assert.match (uiNotice ('unsupported', 'get_ohlcv', hosted), /did not advertise MCP Apps/);
+        assert.match (uiNotice ('unsupported', 'get_ohlcv', hosted), /no interactive view was sent/);
+        assert.match (uiNotice ('unknown', 'get_ohlcv', hosted), /did not declare its capabilities/);
+        assert.match (uiNotice ('off', 'get_ohlcv', hosted), /disabled on this server/);
+        for (const status of [ 'unsupported', 'unknown', 'off' ] as const) {
+            assert.ok (uiNotice (status, 'get_ohlcv', hosted).includes ('get_ohlcv'), status);
+        }
+    }
+    // the local escape hatch is only named where the user can set it
+    assert.match (uiNotice ('unsupported', 'get_ohlcv', false), /CCXT_MCP_UI=always/);
+    for (const status of UI_STATUSES) {
+        assert.ok (!uiNotice (status, 'get_ohlcv', true).includes ('CCXT_MCP_UI'), status + ' (hosted) must not name a local env var');
     }
 });
 
-test ('uiStatus: the mode decides, and only auto asks what the host advertised', () => {
-    const apps = fakeServer ({ 'extensions': { [UI_EXTENSION_ID]: { 'mimeTypes': [ UI_MIME_TYPE ] } } });
-    const plain = fakeServer ({});
-    const unknown = fakeServer (undefined); // capabilities are undefined before initialize completes
-    withUiEnv (undefined, () => {
-        assert.equal (uiStatus (apps), 'displayed');
-        assert.equal (uiStatus (plain), 'unsupported');
-        assert.equal (uiStatus (unknown), 'unsupported');
-    });
-    withUiEnv ('always', () => {
-        assert.equal (uiStatus (apps), 'displayed');
-        assert.equal (uiStatus (plain), 'displayed');
-        assert.equal (uiStatus (unknown), 'displayed');
-    });
-    withUiEnv ('off', () => {
-        assert.equal (uiStatus (apps), 'off');
-        assert.equal (uiStatus (plain), 'off');
-    });
+// ---------------------------------------------------------------------------------------
+// output schemas
+
+test ('tickerRow: every numeric field is a number or null, absent fields stay absent', () => {
+    const row = tickerRow ({ 'symbol': 'BTC/USDT', 'last': '123' as any, 'bid': NaN, 'ask': 5, 'datetime': 42 as any, 'info': { 'x': 1 } }, 'X');
+    assert.deepEqual (row, { 'symbol': 'BTC/USDT', 'datetime': null, 'last': null, 'bid': null, 'ask': 5 });
+    assert.deepEqual (tickerRow ({ 'last': 1 }, 'ETH/USDT'), { 'symbol': 'ETH/USDT', 'last': 1 });
 });
 
-test ('uiResult attaches the view only for a displayed status', () => {
-    const envelope = { 'ok': true, 'data': { 'count': 1 } } as any;
-    const view = { 'view': 'chart', 'candles': [ [ T0, 1, 2, 0.5, 1.5, 100 ] ] };
-    const displayed = uiResult ('displayed', envelope, view);
-    assert.equal (isUiPayload (displayed), true);
-    assert.deepEqual (displayed, { envelope, view });
-    for (const status of [ 'unsupported', 'off' ] as const) {
-        const result = uiResult (status, envelope, view);
-        // the plain envelope itself: run () sends it as ordinary text content
-        assert.equal (result, envelope, status);
-        assert.equal (isUiPayload (result), false, status);
+test ('buildTable: cells are typed by their column, empty columns go, a series is newest first', () => {
+    const trades = buildTable (TABLE_DATASETS.trades, [
+        { 'timestamp': 1700000000000, 'side': 'buy', 'price': 100.123456789012, 'amount': '2' as any, 'cost': NaN },
+        { 'datetime': '2023-11-14T22:13:21.000Z', 'side': 7 as any, 'price': 101, 'amount': 1 },
+        null,
+        { 'timestamp': 1700000002000, 'side': 'sell', 'price': 102, 'amount': 3 },
+    ], 2);
+    assert.deepEqual (trades.columns.map ((column) => column.key), [ 'timestamp', 'side', 'price', 'amount' ]);
+    assert.deepEqual (trades.rows, [ [ 1700000002000, 'sell', 102, 3 ], [ 1700000001000, null, 101, 1 ] ]);
+    const rates = buildTable (TABLE_DATASETS.funding_rates, [ { 'symbol': 'B/U:U', 'fundingRate': 0.0001, 'fundingDatetime': '2023-11-15T00:00:00.000Z' }, { 'symbol': 'A/U:U', 'fundingRate': -0.0002 } ], 50);
+    assert.deepEqual (rates.columns.map ((column) => column.key), [ 'symbol', 'fundingRate', 'fundingTimestamp' ]);
+    assert.deepEqual (rates.rows, [ [ 'B/U:U', 0.0001, 1700006400000 ], [ 'A/U:U', -0.0002, null ] ], 'request order is kept');
+    assert.deepEqual (summarizeTable ({}, TABLE_DATASETS.funding_rates, rates), { 'count': 2, 'rows': [ { 'symbol': 'B/U:U', 'fundingRate': 0.0001, 'fundingDatetime': '2023-11-15T00:00:00.000Z' }, { 'symbol': 'A/U:U', 'fundingRate': -0.0002 } ] });
+    assert.deepEqual (summarizeTable ({}, TABLE_DATASETS.trades, trades), { 'count': 2, 'from': '2023-11-14T22:13:21.000Z', 'to': '2023-11-14T22:13:22.000Z', 'rows': [ { 'datetime': '2023-11-14T22:13:22.000Z', 'side': 'sell', 'price': 102, 'amount': 3 }, { 'datetime': '2023-11-14T22:13:21.000Z', 'price': 101, 'amount': 1 } ] });
+    assert.deepEqual (buildTable (TABLE_DATASETS.open_interest, [], 50), { 'columns': [], 'rows': [] });
+});
+
+// the preview and DOM-test payloads are what the views are developed against: they must be
+// exactly what the tools may return
+test ('preview payloads satisfy the tools\' outputSchema', () => {
+    const cases: [ string, any, any ][] = [
+        [ 'chart', CHART_OUTPUT, chartPayload () ],
+        [ 'orderbook', ORDERBOOK_OUTPUT, bookPayload () ],
+        [ 'tickers', TICKERS_OUTPUT, tickersPayload () ],
+        [ 'table', TABLE_OUTPUT, tablePayload () ],
+    ];
+    for (const [ name, schema, payload ] of cases) {
+        const parsed = schema.safeParse (payload);
+        assert.ok (parsed.success, name + ': ' + JSON.stringify (parsed.error?.issues));
+        // and nothing the schema does not know about (the listed JSON Schema forbids extras)
+        assert.deepEqual (Object.keys (parsed.data).sort (), Object.keys (payload).sort (), name);
     }
 });

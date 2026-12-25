@@ -1,33 +1,39 @@
 import { z } from 'zod';
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpServer } from '@modelcontextprotocol/server';
 import type { ServerContext } from '../types.js';
-import { ok, project, TICKER_FIELDS } from '../format.js';
-import { run, clampLimit, parseSince, marketTypeMismatchNotice, fetchTickerList, normalizeBookSide, badTimeframe, exchangeParam, predictionParam, paramsParam, sinceParam, ArgError } from './common.js';
-import type { Envelope } from '../format.js';
-import { marketTypeParam, joinNotices, missingTickersNotice } from './market.js';
-import { UI_VIEWS, uiToolMeta, uiMode, uiStatus, uiNotice, uiResult, registerUiResources, type UiPayload } from '../ui.js';
-import { accountEnvironment } from '../types.js';
-import { redact } from '../redact.js';
+import { ok, TICKER_FIELDS } from '../format.js';
+import { ToolError, errorClassNames } from '../errors.js';
+import { run, hasOwn, tradesSinceTolerance, clampLimit, limitParam, limitClamped, limitClampedNotice, sinceGapNotice, timeframeMs, parseSince, marketTypeMismatchNotice, fetchTickerList, normalizeBookSide, badTimeframe, joinNotices, missingTickersNotice, exchangeParam, predictionParam, paramsParam, sinceParam, symbolParam, marketTypeParam, MAX_CODE_LENGTH, MAX_SYMBOLS } from './common.js';
+import { UI_STATUSES, uiToolMeta, uiNotice, decideUiStatus, uiSupport, requestClientCapabilities, attachesView, registerUiResources, type UiPayload, type ViewName } from '../ui.js';
+import { currentRequestScope } from '../request-scope.js';
+import { registerLiveTool } from './live.js';
 
-// Render tools: each one pairs a public market-data fetch with a ui:// view (MCP Apps). The
-// model receives a compact summary as text; the view receives the full dataset as
-// structuredContent — but only on a host that renders it (CCXT_MCP_UI, see ../ui.ts): every
-// other host gets the text summary alone. They sit in the market tier — public data, no
-// account, read-only — and the data tools (get_ohlcv, get_orderbook, get_tickers) remain the
-// way to get raw rows. The one exception is show_chart's optional `account`: it overlays that
-// account's own open orders on the chart, a read-tier fetch gated exactly like get_orders (the
-// account must be configured) — and for a sandbox or demo account the candles then come from
-// that account's environment, so both halves of the chart are one market. The account views
-// proper live in ./ui-account.ts.
+// Render tools: each one pairs a public market-data fetch with a ui:// view (MCP Apps).
+// The model receives a compact summary as text. structuredContent always carries the same
+// summary plus the view's identity; the dataset the view draws (candles, levels, tickers) is
+// added only when the server decided a view will render it (meta.ui "displayed" or
+// "attached", see ../ui.ts). They are public, read-only and need no account; the data tools
+// (get_ohlcv, get_orderbook, get_tickers) remain the way to get raw rows.
 
-const CHART_DEFAULT_LIMIT = 200;
-const CHART_MAX_LIMIT = 500;
-const BOOK_DEFAULT_LEVELS = 50;
-const BOOK_MAX_LEVELS = 100;
-const CHART_MAX_ORDERS = 50;
+export const CHART_DEFAULT_LIMIT = 200;
+export const CHART_MAX_LIMIT = 500;
+export const BOOK_DEFAULT_LEVELS = 50;
+export const BOOK_MAX_LEVELS = 100;
+export const TICKERS_MAX_SYMBOLS = MAX_SYMBOLS;
 
 export function finite (value: any): value is number {
     return typeof value === 'number' && Number.isFinite (value);
+}
+
+// Exchange data is not trusted to have its type: every number the payload carries passes
+// through here, so a venue that returns a string or NaN can never fail the outputSchema
+// (which would turn a usable result into a protocol error) — it becomes null, as JSON would.
+function numberOrNull (value: any): number | null {
+    return finite (value) ? value : null;
+}
+
+function stringOrUndefined (value: any): string | undefined {
+    return (typeof value === 'string' && value.length > 0) ? value : undefined;
 }
 
 function percent (fromValue: number, toValue: number): number | undefined {
@@ -55,6 +61,26 @@ export function cleanCandles (rows: any[]): number[][] {
     return candles;
 }
 
+// What the chart view receives, per candle. It is drawn, never re-computed, so digits beyond
+// what a pixel or a formatted label can show are dropped: prices keep 10 significant digits
+// (exchange ticks rarely need more than 8; this mostly strips float noise), volume keeps 8
+// (the view prints it compactly). That keeps 500 candles of long-decimal data under ~40 KB
+// instead of ~50 KB, which matters because a host that does not render the view may hand the
+// payload to the model. The summary is computed from the unrounded candles, and get_ohlcv
+// returns them untouched.
+const PRICE_DIGITS = 10;
+const VOLUME_DIGITS = 8;
+
+export function viewCandles (candles: number[][]): number[][] {
+    const round = (value: number, digits: number) => Number (value.toPrecision (digits));
+    return candles.map ((candle) => [ candle[0], round (candle[1], PRICE_DIGITS), round (candle[2], PRICE_DIGITS), round (candle[3], PRICE_DIGITS), round (candle[4], PRICE_DIGITS), round (candle[5], VOLUME_DIGITS) ]);
+}
+
+function iso (exchange: any, timestamp: number): string | undefined {
+    const value = (typeof exchange?.iso8601 === 'function') ? exchange.iso8601 (timestamp) : new Date (timestamp).toISOString ();
+    return stringOrUndefined (value);
+}
+
 export function summarizeCandles (exchange: any, candles: number[][]): Record<string, any> {
     if (candles.length === 0) {
         return { 'count': 0 };
@@ -69,17 +95,17 @@ export function summarizeCandles (exchange: any, candles: number[][]): Record<st
         low = Math.min (low, candle[3]);
         volume += candle[5];
     }
-    return {
+    return compactMeta ({
         'count': candles.length,
-        'from': exchange.iso8601 (first[0]),
-        'to': exchange.iso8601 (last[0]),
+        'from': iso (exchange, first[0]),
+        'to': iso (exchange, last[0]),
         'open': first[1],
         'close': last[4],
         'changePercent': percent (first[1], last[4]),
         high,
         low,
         'volume': Number (volume.toPrecision (12)),
-    };
+    });
 }
 
 // How the amounts of a market's order book are denominated. ccxt reports contract-market
@@ -100,24 +126,24 @@ export function amountUnitOf (market: any): AmountUnit {
         contractSize,
         'inverse': market?.inverse === true,
         inContracts,
-        'amountUnit': inContracts ? 'contracts' : market?.base,
+        'amountUnit': inContracts ? 'contracts' : stringOrUndefined (market?.base),
     };
 }
 
 // bidDepth/askDepth are sums of the raw level amounts, in `depthUnit` when the market is
 // known. For a market traded in contracts those sums are a contract count, so the base- and
 // quote-currency equivalents are added — the model must never have to guess the conversion.
-export function summarizeBook (bids: number[][], asks: number[][], unit?: AmountUnit): Record<string, any> {
-    const bestBid = bids.length ? bids[0][0] : undefined;
-    const bestAsk = asks.length ? asks[0][0] : undefined;
-    const total = (side: number[][], value: (price: number, amount: number) => number) => Number (side.reduce ((sum, level) => {
+export function summarizeBook (bids: any[][], asks: any[][], unit?: AmountUnit): Record<string, any> {
+    const bestBid = bids.length ? numberOrNull (bids[0][0]) : undefined;
+    const bestAsk = asks.length ? numberOrNull (asks[0][0]) : undefined;
+    const total = (side: any[][], value: (price: number, amount: number) => number) => Number (side.reduce ((sum, level) => {
         const worth = (finite (level[0]) && finite (level[1])) ? value (level[0], level[1]) : 0;
         return sum + (finite (worth) ? worth : 0);
     }, 0).toPrecision (12));
-    const sum = (side: number[][]) => Number (side.reduce ((sum, level) => sum + (finite (level[1]) ? level[1] : 0), 0).toPrecision (12));
+    const sum = (side: any[][]) => Number (side.reduce ((sum, level) => sum + (finite (level[1]) ? level[1] : 0), 0).toPrecision (12));
     const summary: Record<string, any> = {
-        bestBid,
-        bestAsk,
+        'bestBid': bestBid ?? undefined,
+        'bestAsk': bestAsk ?? undefined,
         'bidLevels': bids.length,
         'askLevels': asks.length,
         'bidDepth': sum (bids),
@@ -148,11 +174,10 @@ export function summarizeBook (bids: number[][], asks: number[][], unit?: Amount
         summary['spread'] = spread;
         summary['spreadPercent'] = (mid !== 0) ? Number (((spread / mid) * 100).toPrecision (3)) : undefined;
     }
-    return summary;
+    return compactMeta (summary);
 }
 
 // keys left undefined would serialize as null — drop them so an absent fact stays absent
-// (used for envelope meta and for the summary objects of the account views)
 export function compactMeta (meta: Record<string, any>): Record<string, any> {
     const out: Record<string, any> = {};
     for (const [ key, value ] of Object.entries (meta)) {
@@ -163,252 +188,482 @@ export function compactMeta (meta: Record<string, any>): Record<string, any> {
     return out;
 }
 
-// with views switched off the ui:// link is not advertised either: an MCP Apps host would
-// otherwise open the view for a result that carries no payload for it
-export function viewToolMeta (view: string): Record<string, any> | undefined {
-    return (uiMode () === 'off') ? undefined : uiToolMeta (UI_VIEWS[view]);
+const TICKER_NUMBER_FIELDS = TICKER_FIELDS.filter ((field) => field !== 'symbol' && field !== 'datetime');
+const TICKER_SUMMARY_FIELDS = [ 'symbol', 'last', 'percentage', 'quoteVolume' ];
+
+// one board row per ticker, typed field by field (see numberOrNull); an absent field stays absent
+export function tickerRow (ticker: any, fallbackSymbol: string): Record<string, any> {
+    const row: Record<string, any> = { 'symbol': stringOrUndefined (ticker?.symbol) ?? fallbackSymbol };
+    if (ticker?.datetime !== undefined) {
+        row['datetime'] = stringOrUndefined (ticker.datetime) ?? null;
+    }
+    for (const field of TICKER_NUMBER_FIELDS) {
+        if (ticker?.[field] !== undefined) {
+            row[field] = numberOrNull (ticker[field]);
+        }
+    }
+    return row;
 }
 
-export type UiRespond = (fallbackTool: string, data: any, meta: Record<string, any>, notices: (string | undefined)[], view: Record<string, any>) => Envelope | UiPayload;
+// ---- output schemas ---------------------------------------------------------------------------
+// What structuredContent holds, per tool. Declared because ChatGPT requires an outputSchema
+// for structured results and the SDK validates every non-error result against it. The
+// dataset fields are optional: they are present only when meta.ui is "displayed" or
+// "attached". The top level names every key; the summaries and rows are described by their
+// value types only — a host injects tool definitions into the model's context (the core
+// profile has a size budget, see ./profile.ts), and per-field detail there buys nothing.
+
+const scalar = z.union ([ z.number (), z.string (), z.null () ]);
+const numberRow = z.array (z.number ().nullable ());
+const viewBase = {
+    'ui': z.enum (UI_STATUSES),
+    'exchange': z.string (),
+    'exchangeName': z.string (),
+    'notice': z.string ().optional (),
+};
+
+export const CHART_OUTPUT = z.object ({
+    'view': z.literal ('chart'),
+    ...viewBase,
+    'symbol': z.string (),
+    'timeframe': z.string (),
+    'limit': z.number ().int (),
+    'summary': z.record (z.string (), z.union ([ z.number (), z.string () ])),
+    'timeframes': z.array (z.string ()).optional (),
+    'candles': z.array (z.array (z.number ())).optional (),
+});
+
+export const ORDERBOOK_OUTPUT = z.object ({
+    'view': z.literal ('orderbook'),
+    ...viewBase,
+    'symbol': z.string (),
+    'base': z.string ().optional (),
+    'quote': z.string ().optional (),
+    'contractSize': z.number (),
+    'inverse': z.boolean (),
+    'amountUnit': z.string ().optional (),
+    'limit': z.number ().int (),
+    'timestamp': z.number ().optional (),
+    'datetime': z.string ().optional (),
+    'summary': z.record (z.string (), z.union ([ z.number (), z.string () ])),
+    'bids': z.array (numberRow).optional (),
+    'asks': z.array (numberRow).optional (),
+});
+
+// a ticker row: its symbol, and every other field a number, a datetime string or null
+const tickerRowSchema = z.object ({ 'symbol': z.string () }).catchall (scalar);
+
+export const TICKERS_OUTPUT = z.object ({
+    'view': z.literal ('tickers'),
+    ...viewBase,
+    'symbols': z.array (z.string ()),
+    'missing': z.array (z.string ()).optional (),
+    'contracts': z.record (z.string (), z.object ({ 'contractSize': z.number (), 'inverse': z.boolean () })).optional (),
+    'summary': z.array (tickerRowSchema),
+    'tickers': z.array (tickerRowSchema).optional (),
+});
+
+// ---- tables -----------------------------------------------------------------------------------
+// show_table: list-shaped public data without a view of its own, one entry per dataset. The
+// dataset is an enum, never a method name, so the tool can reach only the reads listed here.
+
+export const TABLE_DEFAULT_LIMIT = 50;
+export const TABLE_MAX_LIMIT = 200;
+export const TABLE_MAX_SYMBOLS = 20;
+export const TABLE_SERIES_SUMMARY_ROWS = 10;
+export const TABLE_DATA = [ 'trades', 'funding_rates', 'funding_rate_history', 'open_interest', 'open_interest_history' ] as const;
+export type TableData = typeof TABLE_DATA[number];
+export const TABLE_COLUMN_KINDS = [ 'time', 'text', 'side', 'price', 'number', 'rate' ] as const;
+
+export interface TableColumn {
+    key: string;
+    label: string;
+    kind: typeof TABLE_COLUMN_KINDS[number];
+}
+
+interface TableRequest {
+    symbols: string[];
+    timeframe: string;
+    since: number | undefined;
+    limit: number;
+    params: Record<string, any>;
+}
+
+interface TableDataset {
+    title: string;
+    series: boolean; // one symbol over time (since and limit apply), newest row first
+    usesTimeframe?: boolean;
+    fallbackTool?: string;
+    columns: TableColumn[];
+    summaryKeys: string[];
+    fetch: (exchange: any, request: TableRequest) => Promise<any[]>;
+}
+
+function requireMethod (exchange: any, methods: string[], what: string): string {
+    const method = methods.find ((name) => exchange.has?.[name]);
+    if (method === undefined) {
+        throw new ToolError ('NOT_SUPPORTED', exchange.id + ' does not provide ' + what, { 'hint': 'describe_exchange lists what an exchange supports; perpetual symbols use the ":SETTLE" form, e.g. "BTC/USDT:USDT"' });
+    }
+    return method;
+}
+
+// one record per requested symbol, from the bulk method when the exchange has one
+async function perSymbol (exchange: any, request: TableRequest, bulk: string, single: string, what: string): Promise<any[]> {
+    const method = requireMethod (exchange, (request.symbols.length > 1) ? [ bulk, single ] : [ single, bulk ], what);
+    const records: any[] = [];
+    if (method === bulk) {
+        const result = await exchange[bulk] (request.symbols, request.params);
+        for (const symbol of request.symbols) {
+            if (hasOwn (result, symbol) && result[symbol] !== null && typeof result[symbol] === 'object') {
+                records.push ({ ...result[symbol], symbol });
+            }
+        }
+        return records;
+    }
+    for (const symbol of request.symbols) {
+        const record = await exchange[single] (symbol, request.params);
+        if (record !== null && typeof record === 'object') {
+            records.push ({ ...record, symbol });
+        }
+    }
+    return records;
+}
+
+// the exchange refused the request itself (BadRequest, not a missing symbol or method)
+// while a since was set: the case where dropping since is worth one retry
+function rejectedSince (error: any, sinceMs: number | undefined): boolean {
+    if (sinceMs === undefined || error instanceof ToolError) {
+        return false;
+    }
+    const names = errorClassNames (error);
+    return names.includes ('BadRequest') && !names.includes ('BadSymbol');
+}
+
+const TIME_COLUMN: TableColumn = { 'key': 'timestamp', 'label': 'Time', 'kind': 'time' };
+const SYMBOL_COLUMN: TableColumn = { 'key': 'symbol', 'label': 'Symbol', 'kind': 'text' };
+const FUNDING_RATE_COLUMN: TableColumn = { 'key': 'fundingRate', 'label': 'Funding rate', 'kind': 'rate' };
+const OPEN_INTEREST_COLUMNS: TableColumn[] = [
+    { 'key': 'openInterestAmount', 'label': 'Open interest', 'kind': 'number' },
+    { 'key': 'openInterestValue', 'label': 'Value', 'kind': 'number' },
+];
+
+export const TABLE_DATASETS: Readonly<Record<TableData, TableDataset>> = Object.freeze ({
+    'trades': {
+        'title': 'Recent trades',
+        'series': true,
+        'fallbackTool': 'get_trades',
+        'columns': [ TIME_COLUMN, { 'key': 'side', 'label': 'Side', 'kind': 'side' }, { 'key': 'price', 'label': 'Price', 'kind': 'price' }, { 'key': 'amount', 'label': 'Amount', 'kind': 'number' }, { 'key': 'cost', 'label': 'Cost', 'kind': 'number' } ],
+        'summaryKeys': [ 'timestamp', 'side', 'price', 'amount' ],
+        'fetch': (exchange, request) => exchange.fetchTrades (request.symbols[0], request.since, request.limit, request.params),
+    },
+    'funding_rates': {
+        'title': 'Funding rates',
+        'series': false,
+        'columns': [
+            SYMBOL_COLUMN,
+            FUNDING_RATE_COLUMN,
+            { 'key': 'fundingTimestamp', 'label': 'Funding time', 'kind': 'time' },
+            { 'key': 'nextFundingRate', 'label': 'Next rate', 'kind': 'rate' },
+            { 'key': 'nextFundingTimestamp', 'label': 'Next funding', 'kind': 'time' },
+            { 'key': 'markPrice', 'label': 'Mark price', 'kind': 'price' },
+            { 'key': 'indexPrice', 'label': 'Index price', 'kind': 'price' },
+            { 'key': 'interval', 'label': 'Interval', 'kind': 'text' },
+        ],
+        'summaryKeys': [ 'symbol', 'fundingRate', 'fundingTimestamp', 'markPrice' ],
+        'fetch': (exchange, request) => perSymbol (exchange, request, 'fetchFundingRates', 'fetchFundingRate', 'funding rates'),
+    },
+    'funding_rate_history': {
+        'title': 'Funding rate history',
+        'series': true,
+        'columns': [ TIME_COLUMN, FUNDING_RATE_COLUMN ],
+        'summaryKeys': [ 'timestamp', 'fundingRate' ],
+        'fetch': (exchange, request) => exchange[requireMethod (exchange, [ 'fetchFundingRateHistory' ], 'funding rate history')] (request.symbols[0], request.since, request.limit, request.params),
+    },
+    'open_interest': {
+        'title': 'Open interest',
+        'series': false,
+        'columns': [ SYMBOL_COLUMN, ...OPEN_INTEREST_COLUMNS, TIME_COLUMN ],
+        'summaryKeys': [ 'symbol', 'openInterestAmount', 'openInterestValue' ],
+        'fetch': (exchange, request) => perSymbol (exchange, request, 'fetchOpenInterests', 'fetchOpenInterest', 'open interest'),
+    },
+    'open_interest_history': {
+        'title': 'Open interest history',
+        'series': true,
+        'usesTimeframe': true,
+        'columns': [ TIME_COLUMN, ...OPEN_INTEREST_COLUMNS ],
+        'summaryKeys': [ 'timestamp', 'openInterestAmount', 'openInterestValue' ],
+        'fetch': (exchange, request) => exchange[requireMethod (exchange, [ 'fetchOpenInterestHistory' ], 'open interest history')] (request.symbols[0], request.timeframe, request.since, request.limit, request.params),
+    },
+});
+
+const TABLE_NUMBER_DIGITS = 10;
+const TABLE_TEXT_LENGTH = 64;
+
+// a time column reads its timestamp, or the ISO8601 twin ccxt reports beside it
+function timeCell (record: any, key: string): number | null {
+    if (finite (record[key])) {
+        return record[key];
+    }
+    const parsed = Date.parse (String (record[key.replace (/timestamp$/i, (word) => ((word === 'timestamp') ? 'datetime' : 'Datetime'))] ?? ''));
+    return finite (parsed) ? parsed : null;
+}
+
+function tableCell (record: any, column: TableColumn): number | string | null {
+    if (column.kind === 'time') {
+        return timeCell (record, column.key);
+    }
+    const value = record[column.key];
+    if (column.kind === 'text' || column.kind === 'side') {
+        return (typeof value === 'string' && value.length > 0) ? value.slice (0, TABLE_TEXT_LENGTH) : null;
+    }
+    return finite (value) ? Number (value.toPrecision (TABLE_NUMBER_DIGITS)) : null;
+}
+
+export interface BuiltTable {
+    columns: TableColumn[];
+    rows: (number | string | null)[][];
+}
+
+// Exchange data is not trusted to have its type (see numberOrNull): every cell is typed by
+// its column. A column no row has a value for is left out, and a series is newest first.
+export function buildTable (dataset: TableDataset, records: any[], limit: number): BuiltTable {
+    const usable = (records ?? []).filter ((record) => record !== null && typeof record === 'object');
+    let rows = usable.map ((record) => dataset.columns.map ((column) => tableCell (record, column)));
+    if (dataset.series) {
+        const time = dataset.columns.findIndex ((column) => column.key === 'timestamp');
+        rows.sort ((a, b) => Number (b[time] ?? -Infinity) - Number (a[time] ?? -Infinity));
+        rows = rows.slice (0, limit);
+    }
+    const kept = dataset.columns.map ((_column, index) => index).filter ((index) => rows.some ((row) => row[index] !== null));
+    return { 'columns': kept.map ((index) => dataset.columns[index]), 'rows': rows.map ((row) => kept.map ((index) => row[index])) };
+}
+
+export function summarizeTable (exchange: any, dataset: TableDataset, table: BuiltTable): Record<string, any> {
+    const keys = table.columns.map ((column) => column.key);
+    const head = dataset.series ? table.rows.slice (0, TABLE_SERIES_SUMMARY_ROWS) : table.rows;
+    const rows = head.map ((row) => compactMeta (Object.fromEntries (dataset.summaryKeys.filter ((key) => keys.includes (key)).map ((key) => {
+        const value = row[keys.indexOf (key)];
+        const isTime = table.columns[keys.indexOf (key)].kind === 'time';
+        return [ isTime ? key.replace (/timestamp$/i, (word) => ((word === 'timestamp') ? 'datetime' : 'Datetime')) : key, (isTime && finite (value)) ? iso (exchange, value) : (value ?? undefined) ];
+    }))));
+    const times = dataset.series ? table.rows.map ((row) => row[keys.indexOf ('timestamp')]).filter (finite) : [];
+    return compactMeta ({
+        'count': table.rows.length,
+        'from': times.length ? iso (exchange, Math.min (...times)) : undefined,
+        'to': times.length ? iso (exchange, Math.max (...times)) : undefined,
+        rows,
+    });
+}
+
+const tableValue = z.union ([ z.number (), z.string (), z.null () ]);
+
+export const TABLE_OUTPUT = z.object ({
+    'view': z.literal ('table'),
+    ...viewBase,
+    'data': z.enum (TABLE_DATA),
+    'title': z.string (),
+    'symbols': z.array (z.string ()),
+    'missing': z.array (z.string ()).optional (),
+    'timeframe': z.string ().optional (),
+    'limit': z.number ().int ().optional (),
+    'summary': z.object ({
+        'count': z.number ().int (),
+        'from': z.string ().optional (),
+        'to': z.string ().optional (),
+        'rows': z.array (z.record (z.string (), z.union ([ z.number (), z.string () ]))),
+    }),
+    'columns': z.array (z.object ({ 'key': z.string (), 'label': z.string (), 'kind': z.enum (TABLE_COLUMN_KINDS) })).optional (),
+    'rows': z.array (z.array (tableValue)).optional (),
+});
+
+// ---- registration -----------------------------------------------------------------------------
+
+interface Render {
+    view: ViewName;
+    fallbackTool: string | undefined; // the get_* tool that returns the full dataset, when one does
+    summary: any; // the model's data: envelope.data and structuredContent.summary
+    meta: Record<string, any>; // envelope.meta (ui and notice are added here)
+    notices: (string | undefined)[];
+    base: Record<string, any>; // always in structuredContent: what the view is of
+    dataset: Record<string, any>; // in structuredContent only when the view will render it
+}
 
 // every show_* result is assembled here: meta.ui and the trailing notice always say what
-// happened to the view, and the view payload is attached only when a host will render it
-export function uiResponder (server: McpServer): UiRespond {
-    return (fallbackTool, data, meta, notices, view) => {
-        const status = uiStatus (server);
-        const envelope = ok (data, compactMeta ({ ...meta, 'ui': status, 'notice': joinNotices ([ ...notices, uiNotice (status, fallbackTool) ]) }));
-        return uiResult (status, envelope, view);
+// happened to the view, and the dataset is attached only when a view will render it. The
+// client's capabilities are read per call — on the 2026-07-28 revision they travel with
+// each request, not with the connection
+export function uiResponder (server: McpServer, ctx: ServerContext): (render: Render) => UiPayload {
+    return (render) => {
+        const capabilities = requestClientCapabilities (server, currentRequestScope ()?.request);
+        const status = decideUiStatus (ctx.ui.policy, uiSupport (capabilities));
+        const notice = joinNotices ([ ...render.notices, uiNotice (status, render.fallbackTool, ctx.hosted) ]);
+        const envelope = ok (render.summary, compactMeta ({ ...render.meta, 'ui': status, notice }));
+        const structured = compactMeta ({
+            'view': render.view,
+            'ui': status,
+            ...render.base,
+            'summary': render.summary,
+            notice,
+            ...(attachesView (status) ? render.dataset : {}),
+        });
+        return { envelope, structured };
     };
 }
 
-// What the chart draws for one of the account's open orders: a horizontal line at its price.
-// An order without a finite price (a market or trigger-only order) has no line to draw, so it
-// is left out here — show_orders is the complete list.
-export function chartOrders (orders: any[]): Record<string, any>[] {
-    const lines: Record<string, any>[] = [];
-    for (const order of orders ?? []) {
-        if (order === undefined || order === null || !finite (order.price)) {
-            continue;
-        }
-        lines.push (project (order, [ 'id', 'side', 'type', 'price', 'amount', 'filled', 'status' ]));
-        if (lines.length >= CHART_MAX_ORDERS) {
-            break;
-        }
-    }
-    return lines;
+// with views switched off the ui:// link is not advertised either: an MCP Apps host would
+// otherwise open a view for a result that never carries its dataset
+// openai/widgetAccessible: the view may call tools itself in ChatGPT (its Refresh button and
+// timeframe switch re-call the render tool, live updates call live_update)
+export function viewToolMeta (ctx: ServerContext, view: ViewName): Record<string, any> | undefined {
+    return (ctx.ui.policy.mode === 'off') ? undefined : { ...uiToolMeta (ctx.ui.views[view]), 'openai/widgetAccessible': true };
 }
 
+const READ_ONLY = { 'readOnlyHint': true, 'destructiveHint': false, 'openWorldHint': true };
+
 export function registerUiTools (server: McpServer, ctx: ServerContext): void {
-    registerUiResources (server);
-    const toolMeta = viewToolMeta;
-    const respond = uiResponder (server);
+    registerUiResources (server, ctx.ui.views, { 'publicCache': ctx.hosted, 'resourceMeta': ctx.ui.resourceMeta });
+    const respond = uiResponder (server, ctx);
 
     server.registerTool ('show_chart', {
         'title': 'Show candlestick chart',
-        'description': 'Render an interactive candlestick + volume chart. Use whenever the user asks to see, show, plot or chart a price. The result is a compact summary (range, open/close, change %, high/low, volume), not the candles — get_ohlcv returns the rows. "account" also draws that account\'s open orders for the symbol (meta.openOrders, meta.drawnOrders); for a sandbox/demo account the candles then come from that environment (meta.candlesEnvironment), not the live market.',
-        'inputSchema': {
+        'description': 'Render an interactive candlestick + volume chart whenever the user asks to see, show, plot or chart a price. Returns a compact summary (range, open/close, change %, high/low, volume); get_ohlcv returns the candles.',
+        'inputSchema': z.object ({
             'exchange': exchangeParam,
-            'symbol': z.string ().describe ('unified symbol, e.g. "BTC/USDT" (search_markets)'),
-            'timeframe': z.string ().optional ().describe ('candle interval, default "1h" (describe_exchange .timeframes)'),
+            'symbol': symbolParam ('unified symbol, e.g. "BTC/USDT" (search_markets)'),
+            'timeframe': z.string ().min (1).max (MAX_CODE_LENGTH).optional ().describe ('candle interval, default "1h" (describe_exchange .timeframes)'),
             'since': sinceParam,
-            'limit': z.number ().int ().optional ().describe ('number of candles (default ' + CHART_DEFAULT_LIMIT + ', max ' + CHART_MAX_LIMIT + ')'),
+            'limit': limitParam ('number of candles (default ' + CHART_DEFAULT_LIMIT + ', max ' + CHART_MAX_LIMIT + ')'),
             'marketType': marketTypeParam,
             'prediction': predictionParam,
-            'account': z.string ().optional ().describe ('account name on this same exchange — overlays its open orders for the symbol'),
             'params': paramsParam,
-        },
-        'annotations': { 'readOnlyHint': true, 'openWorldHint': true },
-        '_meta': toolMeta ('chart'),
-    }, async ({ exchange: exchangeId, symbol, timeframe, since, limit, marketType, prediction, account: accountName, params }) => run ({ 'tool': 'show_chart', 'exchange': exchangeId, 'account': accountName }, async () => {
-        // resolved before any market data is fetched: an unknown account or one on another
-        // exchange is a mistake in the call, not something to draw a chart around
-        const auth = (accountName !== undefined) ? await ctx.pools.getAuthenticated (accountName) : undefined;
-        if (auth !== undefined && auth.account.exchange !== exchangeId) {
-            throw new ArgError ('account ' + JSON.stringify (auth.account.name) + ' is on ' + auth.account.exchange + ', not ' + exchangeId, 'pass exchange: "' + auth.account.exchange + '" to chart this account\'s orders, or omit "account"');
-        }
-        // an id that exists in both namespaces is two different venues' worth of markets: the
-        // account's orders belong on the chart of the one it trades on (compared by class, so
-        // a prediction-only id needs no flag on either side)
-        if (auth !== undefined && ctx.pools.getBare (exchangeId, prediction ?? false).constructor !== auth.exchange.constructor) {
-            const accountSide = auth.account.prediction ? 'prediction' : 'non-prediction';
-            throw new ArgError ('account ' + JSON.stringify (auth.account.name) + ' is a ' + accountSide + ' account on ' + exchangeId + ', but the chart was requested with prediction: ' + (prediction ?? false), 'pass prediction: ' + (auth.account.prediction ? 'true' : 'false') + ' to chart this account\'s orders, or omit "account"');
-        }
-        // Candles and order lines must describe the same market. A sandbox or demo account
-        // trades in its own environment, whose prices are not the live market's (a testnet
-        // routinely sits thousands away), while the public pool only holds live instances —
-        // so for such an account the candles are read through the account's own instance:
-        // fetchOHLCV is a public call there too, and it resolves the symbol exactly as the
-        // order fetch below does. A live account keeps the shared public instance.
-        const environment = (auth !== undefined) ? accountEnvironment (auth.account) : 'live';
-        const publicExchange = () => ctx.pools.getPublic (exchangeId, marketType, prediction ?? false);
-        let exchange = (auth !== undefined && environment !== 'live') ? auth.exchange : await publicExchange ();
-        let candlesEnvironment = environment;
+        }),
+        'outputSchema': CHART_OUTPUT,
+        'annotations': READ_ONLY,
+        '_meta': viewToolMeta (ctx, 'chart'),
+    }, async ({ exchange: exchangeId, symbol, timeframe, since, limit, marketType, prediction, params }) => run ({ 'tool': 'show_chart', 'exchange': exchangeId }, async () => {
+        const exchange = await ctx.pools.getPublic (exchangeId, marketType, prediction ?? false);
         const frame = timeframe ?? '1h';
         const timeframeError = badTimeframe (exchange, frame);
         if (timeframeError !== undefined) {
             return timeframeError;
         }
         const rowLimit = clampLimit (limit, CHART_DEFAULT_LIMIT, CHART_MAX_LIMIT);
+        const clamped = limitClamped (limit, rowLimit);
         const sinceMs = parseSince (exchange, since);
-        let rows: any[];
-        let environmentNotice: string | undefined = undefined;
-        try {
-            rows = await exchange.fetchOHLCV (symbol, frame, sinceMs, rowLimit, params ?? {});
-        } catch (e: any) {
-            if (auth === undefined || environment === 'live') {
-                throw e;
-            }
-            // not every practice environment serves candles (or lists the symbol). The live
-            // chart is still worth showing, but then the two halves are NOT the same market,
-            // and the model and the user are both told so; if live fails too, that is the error
-            exchange = await publicExchange ();
-            rows = await exchange.fetchOHLCV (symbol, frame, sinceMs, rowLimit, params ?? {});
-            candlesEnvironment = 'live';
-            environmentNotice = 'the candles are LIVE market data (the ' + environment + ' environment of ' + exchange.id + ' could not serve them: ' + redact (String (e?.message ?? e)).slice (0, 200) + ') while the order lines are from the ' + environment + ' account ' + JSON.stringify (auth.account.name) + ' — ' + environment + ' prices differ from the live market, so the lines are not comparable to these candles';
-        }
-        if (auth !== undefined && environment !== 'live' && environmentNotice === undefined) {
-            environmentNotice = 'candles and order lines are both from the ' + environment + ' environment of ' + exchange.id + ' (account ' + JSON.stringify (auth.account.name) + '), not the live market — its prices can differ from live ones';
-        }
+        const rows = await exchange.fetchOHLCV (symbol, frame, sinceMs, rowLimit, params ?? {});
         // some exchanges ignore the API-level limit — keep rowLimit candles: the first ones
         // from `since` when a start was requested (what get_ohlcv returns for the same
         // arguments), otherwise the most recent
         const cleaned = cleanCandles (rows);
         const candles = (sinceMs !== undefined) ? cleaned.slice (0, rowLimit) : cleaned.slice (-rowLimit);
-        const timeframes = (exchange.timeframes !== null && exchange.timeframes !== undefined) ? Object.keys (exchange.timeframes) : [];
-        const notices = [
-            (candles.length === 0) ? 'the exchange returned no candles for this symbol/timeframe/since' : undefined,
-            marketTypeMismatchNotice (exchange, [ symbol ], marketType),
-            environmentNotice,
-        ];
-        // The overlay is decoration on the chart: the candles above never depend on the order
-        // fetch, and a venue that cannot list open orders (or fails to) costs the user the
-        // lines, not the chart.
-        const overlay: Record<string, any> = {};
-        const overlayMeta: Record<string, any> = {};
-        if (auth !== undefined) {
-            overlay['account'] = auth.account.name;
-            overlay['environment'] = environment;
-            // where the candles came from, next to where the orders did: the view names a
-            // difference in its legend
-            overlay['candlesEnvironment'] = candlesEnvironment;
-            overlay['orders'] = [];
-            overlayMeta['account'] = auth.account.name;
-            overlayMeta['environment'] = environment;
-            overlayMeta['candlesEnvironment'] = candlesEnvironment;
-            if (!auth.exchange.has?.['fetchOpenOrders']) {
-                notices.push ('open orders are not drawn: ' + auth.exchange.id + ' has no fetchOpenOrders');
-            } else {
-                try {
-                    const openOrders = await auth.exchange.fetchOpenOrders (symbol, undefined, undefined, {});
-                    const count = Array.isArray (openOrders) ? openOrders.length : 0;
-                    overlay['orders'] = chartOrders (openOrders);
-                    // two counts, so neither is mistaken for the other: what the account has
-                    // open on the symbol, and how many of those have a line on the chart
-                    overlayMeta['openOrders'] = count;
-                    overlayMeta['drawnOrders'] = overlay['orders'].length;
-                    const unpriced = count - overlay['orders'].length;
-                    if (unpriced > 0) {
-                        notices.push (unpriced + ' open order(s) are not drawn (no limit price, or more than ' + CHART_MAX_ORDERS + ') — get_orders lists them all');
-                    }
-                } catch (e: any) {
-                    notices.push ('open orders are not drawn: fetching them failed (' + redact (String (e?.message ?? e)).slice (0, 200) + ')');
-                }
-            }
-        }
-        return respond ('get_ohlcv', summarizeCandles (exchange, candles), {
-            'exchange': exchange.id,
-            symbol,
-            'timeframe': frame,
-            ...overlayMeta,
-        }, notices, {
+        const timeframes = (exchange.timeframes !== null && exchange.timeframes !== undefined) ? Object.keys (exchange.timeframes).map (String) : [];
+        const frameMs = timeframeMs (frame);
+        return respond ({
             'view': 'chart',
-            'exchange': exchange.id,
-            'exchangeName': exchange.name ?? exchange.id,
-            symbol,
-            'timeframe': frame,
-            timeframes,
-            'limit': rowLimit,
-            candles,
-            ...overlay,
+            'fallbackTool': 'get_ohlcv',
+            'summary': summarizeCandles (exchange, candles),
+            'meta': { 'exchange': exchange.id, symbol, 'timeframe': frame, 'limitClamped': clamped },
+            'notices': [
+                limitClampedNotice (clamped),
+                (candles.length === 0) ? 'the exchange returned no candles for this symbol/timeframe/since' : undefined,
+                sinceGapNotice (exchange.id, sinceMs, candles.map ((candle) => candle[0]), (frameMs === undefined) ? undefined : 2 * frameMs, 'candle'),
+                marketTypeMismatchNotice (exchange, [ symbol ], marketType),
+            ],
+            'base': { 'exchange': String (exchange.id), 'exchangeName': String (exchange.name ?? exchange.id), symbol, 'timeframe': frame, 'limit': rowLimit },
+            'dataset': { timeframes, 'candles': viewCandles (candles) },
         });
     }));
 
     server.registerTool ('show_orderbook', {
         'title': 'Show order book',
-        'description': 'Render an interactive order book (cumulative depth chart + bid/ask ladder) for one symbol. Use when the user asks to see the order book, depth or liquidity. The result is a compact summary (best bid/ask, spread, depth totals) — get_orderbook returns the levels.',
-        'inputSchema': {
+        'description': 'Render an interactive order book (depth chart + bid/ask ladder) when the user asks to see the order book, depth or liquidity. Returns a compact summary (best bid/ask, spread, depth totals); get_orderbook returns the levels.',
+        'inputSchema': z.object ({
             'exchange': exchangeParam,
-            'symbol': z.string ().describe ('unified symbol (search_markets)'),
-            'limit': z.number ().int ().optional ().describe ('price levels per side (default ' + BOOK_DEFAULT_LEVELS + ', max ' + BOOK_MAX_LEVELS + ')'),
+            'symbol': symbolParam ('unified symbol (search_markets)'),
+            'limit': limitParam ('price levels per side (default ' + BOOK_DEFAULT_LEVELS + ', max ' + BOOK_MAX_LEVELS + ')'),
             'marketType': marketTypeParam,
             'prediction': predictionParam,
             'params': paramsParam,
-        },
-        'annotations': { 'readOnlyHint': true, 'openWorldHint': true },
-        '_meta': toolMeta ('orderbook'),
+        }),
+        'outputSchema': ORDERBOOK_OUTPUT,
+        'annotations': READ_ONLY,
+        '_meta': viewToolMeta (ctx, 'orderbook'),
     }, async ({ exchange: exchangeId, symbol, limit, marketType, prediction, params }) => run ({ 'tool': 'show_orderbook', 'exchange': exchangeId }, async () => {
         const exchange = await ctx.pools.getPublic (exchangeId, marketType, prediction ?? false);
         const levels = clampLimit (limit, BOOK_DEFAULT_LEVELS, BOOK_MAX_LEVELS);
+        const clamped = limitClamped (limit, levels);
         const book = await exchange.fetchOrderBook (symbol, levels, params ?? {});
-        const bids = normalizeBookSide (book.bids, levels);
-        const asks = normalizeBookSide (book.asks, levels);
+        const typed = (side: any[]) => normalizeBookSide (side, levels).map ((level) => [ numberOrNull (level[0]), numberOrNull (level[1]) ]);
+        const bids = typed (book?.bids);
+        const asks = typed (book?.asks);
+        const bookSymbol = stringOrUndefined (book?.symbol) ?? symbol;
         const market = exchange.markets?.[symbol];
         const unit = amountUnitOf (market);
         const unitNotice = unit.inContracts
             ? 'amounts are in contracts (1 contract = ' + unit.contractSize + ' ' + ((unit.inverse ? market?.quote : market?.base) ?? (unit.inverse ? 'quote' : 'base')) + '), not in base currency — bidDepth/askDepth count contracts; use the *DepthBase / *DepthQuote totals for currency amounts'
             : undefined;
-        return respond ('get_orderbook', summarizeBook (bids, asks, unit), {
-            'exchange': exchange.id,
-            'symbol': book.symbol ?? symbol,
-            'timestamp': book.timestamp,
-            'datetime': book.datetime,
-            'amountUnit': unit.amountUnit,
-            'contractSize': unit.inContracts ? unit.contractSize : undefined,
-            'inverse': (unit.inContracts && unit.inverse) ? true : undefined,
-        }, [ marketTypeMismatchNotice (exchange, [ symbol ], marketType), unitNotice ], {
+        const timestamp = finite (book?.timestamp) ? book.timestamp : undefined;
+        const datetime = stringOrUndefined (book?.datetime);
+        return respond ({
             'view': 'orderbook',
-            'exchange': exchange.id,
-            'exchangeName': exchange.name ?? exchange.id,
-            'symbol': book.symbol ?? symbol,
-            'base': market?.base,
-            'quote': market?.quote,
-            // amounts of a contract market are in contracts: the view converts with these
-            'contractSize': unit.contractSize,
-            'inverse': unit.inverse,
-            'amountUnit': unit.amountUnit,
-            'limit': levels,
-            'timestamp': book.timestamp,
-            'datetime': book.datetime,
-            bids,
-            asks,
+            'fallbackTool': 'get_orderbook',
+            'summary': summarizeBook (bids, asks, unit),
+            'meta': {
+                'exchange': exchange.id,
+                'symbol': bookSymbol,
+                timestamp,
+                datetime,
+                'amountUnit': unit.amountUnit,
+                'contractSize': unit.inContracts ? unit.contractSize : undefined,
+                'inverse': (unit.inContracts && unit.inverse) ? true : undefined,
+                'limitClamped': clamped,
+            },
+            'notices': [ limitClampedNotice (clamped), marketTypeMismatchNotice (exchange, [ symbol ], marketType), unitNotice ],
+            'base': {
+                'exchange': String (exchange.id),
+                'exchangeName': String (exchange.name ?? exchange.id),
+                'symbol': bookSymbol,
+                'base': stringOrUndefined (market?.base),
+                'quote': stringOrUndefined (market?.quote),
+                // amounts of a contract market are in contracts: the view converts with these
+                'contractSize': unit.contractSize,
+                'inverse': unit.inverse,
+                'amountUnit': unit.amountUnit,
+                'limit': levels,
+                timestamp,
+                datetime,
+            },
+            'dataset': { bids, asks },
         });
     }));
 
     server.registerTool ('show_tickers', {
         'title': 'Show price board',
-        'description': 'Render a sortable 24h price board (last, change, high/low, volume) for up to 50 symbols on one exchange. Use when the user asks to see or compare prices of several markets. The result is a compact per-symbol summary — get_tickers returns every field.',
-        'inputSchema': {
+        'description': 'Render a sortable 24h price board (last, change, high/low, volume) of up to ' + TICKERS_MAX_SYMBOLS + ' symbols on one exchange, to see or compare prices. Returns a compact per-symbol summary; get_tickers returns every field.',
+        'inputSchema': z.object ({
             'exchange': exchangeParam,
-            'symbols': z.array (z.string ()).min (1).max (50).describe ('unified symbols, e.g. ["BTC/USDT", "ETH/USDT"] (search_markets)'),
+            'symbols': z.array (symbolParam ('unified symbol')).min (1).max (TICKERS_MAX_SYMBOLS).describe ('unified symbols, e.g. ["BTC/USDT", "ETH/USDT"] (search_markets)'),
             'marketType': marketTypeParam,
             'prediction': predictionParam,
             'params': paramsParam,
-        },
-        'annotations': { 'readOnlyHint': true, 'openWorldHint': true },
-        '_meta': toolMeta ('tickers'),
+        }),
+        'outputSchema': TICKERS_OUTPUT,
+        'annotations': READ_ONLY,
+        '_meta': viewToolMeta (ctx, 'tickers'),
     }, async ({ exchange: exchangeId, symbols, marketType, prediction, params }) => run ({ 'tool': 'show_tickers', 'exchange': exchangeId }, async () => {
         const exchange = await ctx.pools.getPublic (exchangeId, marketType, prediction ?? false);
-        const tickers = (await fetchTickerList (exchange, symbols, params ?? {})).filter ((ticker) => ticker !== undefined && ticker !== null).map ((ticker) => project (ticker, TICKER_FIELDS));
-        const returned = new Set (tickers.map ((ticker) => ticker.symbol));
+        const fetched = await fetchTickerList (exchange, symbols, params ?? {});
+        const tickers = fetched.map ((ticker) => tickerRow (ticker, String (ticker?.symbol ?? '')));
+        const returned = new Set (tickers.map ((ticker) => ticker['symbol']));
         const missing = symbols.filter ((symbol) => !returned.has (symbol));
         // Markets whose amounts are in contracts (contractSize other than 1). ccxt passes a
         // contract market's 24h volume through as the venue reports it — on many venues that
         // is a contract count, not base currency — so the view must not label it as base.
-        const contracts: Record<string, any> = {};
+        const contracts: Record<string, { contractSize: number, inverse: boolean }> = {};
         for (const ticker of tickers) {
-            const unit = amountUnitOf (exchange.markets?.[ticker.symbol]);
+            const unit = amountUnitOf (exchange.markets?.[ticker['symbol']]);
             if (unit.inContracts) {
-                contracts[ticker.symbol] = { 'contractSize': unit.contractSize, 'inverse': unit.inverse };
+                contracts[ticker['symbol']] = { 'contractSize': unit.contractSize, 'inverse': unit.inverse };
             }
         }
         const contractSymbols = Object.keys (contracts);
@@ -416,19 +671,107 @@ export function registerUiTools (server: McpServer, ctx: ServerContext): void {
         const contractNotice = hasContracts
             ? contractSymbols.join (', ') + ' trade in contracts (see meta.contracts for the contractSize) — their 24h volume may be a contract count rather than a currency amount'
             : undefined;
-        const SUMMARY_FIELDS = [ 'symbol', 'last', 'percentage', 'quoteVolume' ];
-        return respond ('get_tickers', tickers.map ((ticker) => project (ticker, SUMMARY_FIELDS)), {
-            'exchange': exchange.id,
-            'count': tickers.length,
-            'missing': missing.length ? missing : undefined,
-            'contracts': hasContracts ? contracts : undefined,
-        }, [ missingTickersNotice (missing), marketTypeMismatchNotice (exchange, symbols, marketType), contractNotice ], {
+        const summary = tickers.map ((ticker) => compactMeta (Object.fromEntries (TICKER_SUMMARY_FIELDS.map ((field) => [ field, ticker[field] ]))));
+        return respond ({
             'view': 'tickers',
-            'exchange': exchange.id,
-            'exchangeName': exchange.name ?? exchange.id,
-            symbols,
-            tickers,
-            ...(hasContracts ? { contracts } : {}),
+            'fallbackTool': 'get_tickers',
+            summary,
+            'meta': {
+                'exchange': exchange.id,
+                'count': tickers.length,
+                'missing': missing.length ? missing : undefined,
+                'contracts': hasContracts ? contracts : undefined,
+            },
+            'notices': [ missingTickersNotice (missing), marketTypeMismatchNotice (exchange, symbols, marketType), contractNotice ],
+            'base': {
+                'exchange': String (exchange.id),
+                'exchangeName': String (exchange.name ?? exchange.id),
+                symbols,
+                'missing': missing.length ? missing : undefined,
+                'contracts': hasContracts ? contracts : undefined,
+            },
+            'dataset': { tickers },
         });
     }));
+
+    server.registerTool ('show_table', {
+        'title': 'Show data table',
+        'description': 'Render a sortable table of market data that has no view of its own, when the user asks to see or list it: recent trades, funding-rate history or open-interest history of one symbol, or current funding rates or open interest of up to ' + TABLE_MAX_SYMBOLS + ' symbols. Returns a compact summary with the most recent rows.',
+        'inputSchema': z.object ({
+            'exchange': exchangeParam,
+            'data': z.enum (TABLE_DATA).describe ('what to list'),
+            'symbols': z.array (symbolParam ('unified symbol')).min (1).max (TABLE_MAX_SYMBOLS).describe ('unified symbols (search_markets); exactly one for trades and the history tables; funding and open interest need perpetuals, e.g. "BTC/USDT:USDT"'),
+            'timeframe': z.string ().min (1).max (MAX_CODE_LENGTH).optional ().describe ('open_interest_history interval, default "1h"'),
+            'since': sinceParam,
+            'limit': limitParam ('rows of trades or history (default ' + TABLE_DEFAULT_LIMIT + ', max ' + TABLE_MAX_LIMIT + ')'),
+            'marketType': marketTypeParam,
+            'prediction': predictionParam,
+            'params': paramsParam,
+        }),
+        'outputSchema': TABLE_OUTPUT,
+        'annotations': READ_ONLY,
+        '_meta': viewToolMeta (ctx, 'table'),
+    }, async ({ exchange: exchangeId, data, symbols, timeframe, since, limit, marketType, prediction, params }) => run ({ 'tool': 'show_table', 'exchange': exchangeId }, async () => {
+        const dataset = TABLE_DATASETS[data];
+        const requested = [ ...new Set (symbols) ];
+        if (dataset.series && requested.length !== 1) {
+            return { 'ok': false, 'error': { 'code': 'BAD_REQUEST', 'message': data + ' lists one symbol at a time', 'retryable': false, 'hint': 'pass exactly one symbol in "symbols"; funding_rates and open_interest compare several' } };
+        }
+        const frame = timeframe ?? '1h';
+        if (dataset.usesTimeframe && timeframeMs (frame) === undefined) {
+            return { 'ok': false, 'error': { 'code': 'BAD_TIMEFRAME', 'message': frame + ' is not a timeframe', 'retryable': false, 'hint': 'e.g. "5m", "1h", "4h", "1d"' } };
+        }
+        const exchange = await ctx.pools.getPublic (exchangeId, marketType, prediction ?? false);
+        const rowLimit = clampLimit (limit, TABLE_DEFAULT_LIMIT, TABLE_MAX_LIMIT);
+        const clamped = dataset.series ? limitClamped (limit, rowLimit) : undefined;
+        const sinceMs = dataset.series ? parseSince (exchange, since) : undefined;
+        const request: TableRequest = { 'symbols': requested, 'timeframe': frame, 'since': sinceMs, 'limit': rowLimit, 'params': params ?? {} };
+        let records: any[];
+        let sinceRejected: string | undefined;
+        try {
+            records = await dataset.fetch (exchange, request);
+        } catch (error: any) {
+            // history endpoints often serve only a recent window (binance open interest:
+            // the last 30 days) and answer an older since with a bare 400: retry once
+            // without since and say so, rather than fail on a since the user did not need
+            if (!rejectedSince (error, sinceMs)) {
+                throw error;
+            }
+            records = await dataset.fetch (exchange, { ...request, 'since': undefined });
+            sinceRejected = exchange.id + ' rejected the requested since (' + new Date (sinceMs as number).toISOString () + ') for ' + data + ', likely because its endpoint serves only recent history: these are the most recent rows instead. Do not present them as the range starting at since';
+        }
+        const table = buildTable (dataset, records, rowLimit);
+        const timestamps = (dataset.series && table.columns[0]?.key === 'timestamp') ? table.rows.map ((row) => row[0]) : [];
+        const returned = new Set (dataset.series ? requested : table.rows.map ((row) => row[0]));
+        const missing = requested.filter ((symbol) => !returned.has (symbol));
+        const shownTimeframe = dataset.usesTimeframe ? frame : undefined;
+        return respond ({
+            'view': 'table',
+            'fallbackTool': dataset.fallbackTool,
+            'summary': summarizeTable (exchange, dataset, table),
+            'meta': { 'exchange': exchange.id, data, 'symbols': requested, 'timeframe': shownTimeframe, 'missing': missing.length ? missing : undefined, 'limitClamped': clamped },
+            'notices': [
+                limitClampedNotice (clamped),
+                (table.rows.length === 0) ? 'the exchange returned no rows for this request' : undefined,
+                missing.length ? 'no data was returned for: ' + missing.join (', ') : undefined,
+                sinceRejected,
+                (sinceRejected === undefined) ? sinceGapNotice (exchange.id, sinceMs, timestamps, tradesSinceTolerance (timestamps), 'row') : undefined,
+                marketTypeMismatchNotice (exchange, requested, marketType),
+            ],
+            'base': {
+                'exchange': String (exchange.id),
+                'exchangeName': String (exchange.name ?? exchange.id),
+                data,
+                'title': dataset.title,
+                'symbols': requested,
+                'missing': missing.length ? missing : undefined,
+                'timeframe': shownTimeframe,
+                'limit': dataset.series ? rowLimit : undefined,
+            },
+            'dataset': { 'columns': table.columns, 'rows': table.rows },
+        });
+    }));
+
+    // the views' app-only refresh tool (./live.ts), served by the shared market-data hub
+    registerLiveTool (server, ctx);
 }

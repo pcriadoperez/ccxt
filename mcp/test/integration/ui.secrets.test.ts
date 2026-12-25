@@ -41,7 +41,7 @@ async function withRegisteredSecret (fn: () => Promise<void>): Promise<void> {
 
 test ('secrets: a credential echoed by exchange data is redacted in text AND structuredContent', async () => {
     await withRegisteredSecret (async () => {
-        const client = await connect ({ 'accounts': { 'acc': { 'apiKey': SECRET_KEY, 'secret': 'FAKESECRET123456' } }, 'exchangeClass': LeakyExchange, 'capabilities': UI_CAPABILITIES });
+        const client = await connect ({ 'exchangeClass': LeakyExchange, 'capabilities': UI_CAPABILITIES });
         const calls: [ string, any ][] = [
             [ 'show_chart', { 'exchange': 'fakex', 'symbol': 'BTC/USDT', 'limit': 3 } ],
             [ 'show_orderbook', { 'exchange': 'fakex', 'symbol': 'BTC/USDT' } ],

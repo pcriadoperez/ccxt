@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeExchange } from '../helpers/fake-ccxt.js';
-import { ALL_UI_TOOLS, callRaw, connect, connectUi, HOUR, T0, UI_CAPABILITIES, UI_EXTENSION, UI_META_KEYS, UI_MIME, UI_TOOLS, withUiMode } from '../helpers/ui-client.js';
+import { callRaw, connect, connectUi, hasDataset, HOUR, T0, UI_CAPABILITIES, UI_EXTENSION, UI_META_KEYS, UI_MIME, UI_TOOLS, uiUri, withUiMode } from '../helpers/ui-client.js';
 
 // MCP Apps UI (io.modelcontextprotocol/ui), over a real client <-> server pair (see
 // test/helpers/ui-client.ts). show_chart, and the rule every show_* tool follows:
-// a compact summary for the model, the dataset for the view — and the view payload only goes
-// to a host that renders it (CCXT_MCP_UI, default auto).
+// a compact summary for the model, the dataset for the view — and the dataset only goes to a
+// host that renders it (CCXT_MCP_UI, default auto). structuredContent is always present (the
+// tools declare an outputSchema) and carries the summary plus, when displayed, the dataset.
 
 test ('show_chart: the model gets a summary, the view gets the candles', async () => {
     const client = await connectUi ();
@@ -35,6 +36,9 @@ test ('show_chart: the model gets a summary, the view gets the candles', async (
     assert.equal (envelope.meta.ui, 'displayed');
     const view = result.structuredContent;
     assert.equal (view.view, 'chart');
+    assert.equal (view.ui, 'displayed');
+    assert.deepEqual (view.summary, envelope.data, 'structuredContent carries the same summary as the text');
+    assert.equal (view.notice, envelope.meta.notice);
     assert.equal (view.exchange, 'fakex');
     assert.equal (view.exchangeName, 'Fakex');
     assert.equal (view.symbol, 'BTC/USDT');
@@ -55,27 +59,32 @@ const SHOW_CALLS: [ string, any, string ][] = [
 
 // Regression: the view payload used to be attached for every host. A host without MCP Apps
 // may feed structuredContent to the model INSTEAD of the text content (Claude Code does), so
-// the model received the full dataset and lost the summary envelope.
-test ('show_*: a host without the MCP Apps extension gets the text summary only — no structuredContent', async () => {
+// the model received the full dataset and lost the summary envelope. structuredContent is now
+// the summary itself (plus what the view is of) for such a host — never the dataset.
+test ('show_*: a host without the MCP Apps extension gets the summary only — no dataset in structuredContent', async () => {
     const client = await connect ();
     for (const [ name, args, fallback ] of SHOW_CALLS) {
-        const { result, envelope } = await callRaw (client, name, args);
+        const { result, envelope, structured } = await callRaw (client, name, args);
         assert.equal (envelope.ok, true, name);
         assert.equal (envelope.meta.ui, 'unsupported', name);
         assert.match (envelope.meta.notice, /did not advertise MCP Apps/, name);
         assert.match (envelope.meta.notice, /no interactive view was sent/, name);
+        assert.match (envelope.meta.notice, /CCXT_MCP_UI=always/, name + ' names the stdio escape hatch');
         assert.ok (envelope.meta.notice.includes (fallback), name + ' names its fallback tool');
-        assert.ok (!('structuredContent' in result), name + ' must not carry a view payload');
-        assert.deepEqual (Object.keys (result), [ 'content' ], name + ' is a plain text result');
+        assert.deepEqual (Object.keys (result).sort (), [ 'content', 'structuredContent' ], name);
+        assert.equal (structured.ui, 'unsupported', name);
+        assert.deepEqual (structured.summary, envelope.data, name + ' structuredContent carries the summary');
+        assert.equal (structured.notice, envelope.meta.notice, name);
+        assert.ok (!hasDataset (name, structured), name + ' must not carry the dataset');
     }
     // the summary is still the whole answer: 500 candles stay out of the model's context
     const big = await callRaw (client, 'show_chart', { 'exchange': 'fakex', 'symbol': 'BTC/USDT', 'limit': 500 });
     assert.equal (big.envelope.data.count, 500);
-    assert.ok (JSON.stringify (big.result).length < 2000, 'result should be compact, got ' + JSON.stringify (big.result).length);
+    assert.ok (JSON.stringify (big.result).length < 3000, 'result should be compact, got ' + JSON.stringify (big.result).length);
     await client.close ();
 });
 
-test ('CCXT_MCP_UI=always: the view payload is attached even when the host did not advertise MCP Apps', async () => {
+test ('CCXT_MCP_UI=always: the dataset is attached even when the host did not advertise MCP Apps', async () => {
     await withUiMode ('always', async () => {
         const client = await connect ();
         for (const [ name, args, fallback ] of SHOW_CALLS) {
@@ -84,16 +93,17 @@ test ('CCXT_MCP_UI=always: the view payload is attached even when the host did n
             assert.match (envelope.meta.notice, /displayed to the user/, name);
             assert.ok (!envelope.meta.notice.includes (fallback), name);
             assert.equal (result.structuredContent.view, name.replace ('show_', ''), name);
+            assert.ok (hasDataset (name, result.structuredContent), name);
         }
         const { tools } = await client.listTools ();
-        for (const [ name, uri ] of Object.entries (UI_TOOLS)) {
-            assert.equal ((tools.find ((tool: any) => tool.name === name) as any)?._meta?.ui?.resourceUri, uri, name);
+        for (const name of Object.keys (UI_TOOLS)) {
+            assert.equal ((tools.find ((tool: any) => tool.name === name) as any)?._meta?.ui?.resourceUri, uiUri (name), name);
         }
         await client.close ();
     });
 });
 
-test ('CCXT_MCP_UI=off: no view payload and no ui:// link even for an MCP Apps host; the tools stay listed', async () => {
+test ('CCXT_MCP_UI=off: no dataset and no ui:// link even for an MCP Apps host; the tools stay listed', async () => {
     await withUiMode ('off', async () => {
         const client = await connectUi ();
         for (const [ name, args, fallback ] of SHOW_CALLS) {
@@ -101,12 +111,12 @@ test ('CCXT_MCP_UI=off: no view payload and no ui:// link even for an MCP Apps h
             assert.equal (envelope.ok, true, name);
             assert.equal (envelope.meta.ui, 'off', name);
             assert.match (envelope.meta.notice, /views are disabled/, name);
-            assert.match (envelope.meta.notice, /CCXT_MCP_UI=off/, name);
             assert.ok (envelope.meta.notice.includes (fallback), name + ' names its fallback tool');
-            assert.ok (!('structuredContent' in result), name + ' must not carry a view payload');
+            assert.equal (result.structuredContent.ui, 'off', name);
+            assert.ok (!hasDataset (name, result.structuredContent), name + ' must not carry the dataset');
         }
         const { tools } = await client.listTools ();
-        for (const name of Object.keys (ALL_UI_TOOLS)) {
+        for (const name of Object.keys (UI_TOOLS)) {
             const tool: any = tools.find ((entry: any) => entry.name === name);
             assert.ok (tool !== undefined, name + ' must stay listed');
             // an MCP Apps host would open the view for a result that has no payload for it
@@ -134,7 +144,7 @@ test ('CCXT_MCP_UI: case and whitespace are tolerated; anything unknown means au
             const client = await connect ({ capabilities });
             const { result, envelope } = await callRaw (client, 'show_chart', { 'exchange': 'fakex', 'symbol': 'BTC/USDT', 'limit': 3 });
             assert.equal (envelope.meta.ui, expected, JSON.stringify (mode));
-            assert.equal ('structuredContent' in result, expected === 'displayed', JSON.stringify (mode));
+            assert.equal (hasDataset ('show_chart', result.structuredContent), expected === 'displayed', JSON.stringify (mode));
             await client.close ();
         });
     }
@@ -157,7 +167,7 @@ test ('show_chart: the extension only counts when it lists our mime type', async
         const client = await connect ({ 'capabilities': { 'extensions': { [UI_EXTENSION]: extension } } });
         const { result, envelope } = await callRaw (client, 'show_chart', { 'exchange': 'fakex', 'symbol': 'BTC/USDT', 'limit': 3 });
         assert.equal (envelope.meta.ui, 'unsupported', JSON.stringify (extension));
-        assert.ok (!('structuredContent' in result), JSON.stringify (extension));
+        assert.ok (!hasDataset ('show_chart', result.structuredContent), JSON.stringify (extension));
         await client.close ();
     }
     const other = await connect ({ 'capabilities': { 'extensions': { 'com.example/other': { 'mimeTypes': [ UI_MIME ] } } } });
@@ -165,9 +175,9 @@ test ('show_chart: the extension only counts when it lists our mime type', async
     await other.close ();
 });
 
-test ('show_chart: limit defaults to 200 and is clamped to 1..500', async () => {
+test ('show_chart: limit defaults to 200, is clamped to 500 (reported in meta.limitClamped) and must be positive', async () => {
     const client = await connectUi ();
-    const cases: [ any, number ][] = [ [ undefined, 200 ], [ 5, 5 ], [ 500, 500 ], [ 501, 500 ], [ 100000, 500 ], [ 0, 1 ], [ -7, 1 ] ];
+    const cases: [ any, number ][] = [ [ undefined, 200 ], [ 5, 5 ], [ 500, 500 ], [ 501, 500 ], [ 100000, 500 ] ];
     for (const [ limit, expected ] of cases) {
         const args: any = { 'exchange': 'fakex', 'symbol': 'BTC/USDT' };
         if (limit !== undefined) {
@@ -178,6 +188,17 @@ test ('show_chart: limit defaults to 200 and is clamped to 1..500', async () => 
         assert.equal (result.structuredContent.limit, expected, 'limit ' + limit);
         assert.equal (result.structuredContent.candles.length, expected, 'limit ' + limit);
         assert.equal (envelope.data.count, expected, 'limit ' + limit);
+        if (limit !== undefined && limit > expected) {
+            assert.deepEqual (envelope.meta.limitClamped, { 'requested': limit, 'applied': expected });
+            assert.match (envelope.meta.notice, new RegExp ('limit ' + limit + ' was clamped to ' + expected));
+        } else {
+            assert.equal (envelope.meta.limitClamped, undefined, 'limit ' + limit);
+        }
+    }
+    for (const limit of [ 0, -7 ]) {
+        const result: any = await client.callTool ({ 'name': 'show_chart', 'arguments': { 'exchange': 'fakex', 'symbol': 'BTC/USDT', limit } });
+        assert.equal (result.isError, true, 'limit ' + limit);
+        assert.match (result.content[0].text, /Input validation error/, 'limit ' + limit);
     }
     await client.close ();
 });

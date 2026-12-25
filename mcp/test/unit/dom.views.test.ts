@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DOM_SKIP, firstColumn, openViewWith, press, rowsOf, visibleText } from '../helpers/dom.js';
+import { DOM_SKIP, firstColumn, headerButton, openViewWith, press, rowsOf, visibleText } from '../helpers/dom.js';
 import type { Host } from '../helpers/dom.js';
 // @ts-ignore — plain .mjs shared with the preview script, no type declarations
-import { balancePayload, bookPayload, chartPayload, ordersPayload, positionsPayload, tickersPayload } from '../../scripts/preview-payloads.mjs';
+import { bookPayload, chartPayload, tablePayload, tickersPayload } from '../../scripts/preview-payloads.mjs';
 
 // Every view EXECUTED with the preview's canned payloads (and with hostile ones), through the
 // same fake host as the bridge tests. No layout here: what is asserted is the text and the
@@ -53,13 +53,6 @@ async function sortEveryColumn (host: Host, label: string): Promise<void> {
 
 const TABLE_VIEWS: [ string, string, Record<string, any>, Record<string, any>, number ][] = [
     [ 'tickers', 'tickers', { 'exchange': 'binance', 'symbols': tickersPayload ().symbols }, tickersPayload (), 7 ],
-    [ 'balance', 'balance live', { 'account': 'main' }, balancePayload ('live'), balancePayload ('live').balances.length ],
-    [ 'balance', 'balance sandbox', { 'account': 'testnet', 'nonzeroOnly': false }, balancePayload ('sandbox'), balancePayload ('sandbox').balances.length ],
-    [ 'orders', 'orders open', { 'account': 'main' }, ordersPayload ('live', 'open'), ordersPayload ('live', 'open').orders.length ],
-    [ 'orders', 'orders all', { 'account': 'testnet', 'status': 'all' }, ordersPayload ('sandbox', 'all'), ordersPayload ('sandbox', 'all').orders.length ],
-    [ 'positions', 'positions', { 'account': 'main' }, positionsPayload ('live'), positionsPayload ('live').positions.length ],
-    [ 'positions', 'positions mixed', { 'account': 'main' }, positionsPayload ('live', 'mixed'), positionsPayload ('live', 'mixed').positions.length ],
-    [ 'positions', 'positions sandbox', { 'account': 'testnet' }, positionsPayload ('sandbox'), positionsPayload ('sandbox').positions.length ],
 ];
 
 for (const [ view, label, args, payload, expectedRows ] of TABLE_VIEWS) {
@@ -82,7 +75,7 @@ for (const [ view, label, args, payload, expectedRows ] of TABLE_VIEWS) {
                 row.focus ();
                 assert.ok (row.classList.contains ('active'));
                 assert.notEqual (readout.textContent, hint, label + ': the readout did not change for row ' + row.getAttribute ('data-key'));
-                assert.ok (readout.textContent.startsWith (row.cells[(view === 'orders') ? 1 : 0].textContent.trim ()), label + ': the readout names its row');
+                assert.ok (readout.textContent.startsWith (row.cells[0].textContent.trim ()), label + ': the readout names its row');
                 assertClean (host, label + ' readout of ' + row.getAttribute ('data-key'));
             }
             press (host.window, document.activeElement, 'Home');
@@ -95,50 +88,112 @@ for (const [ view, label, args, payload, expectedRows ] of TABLE_VIEWS) {
     });
 }
 
-test ('view balance: heading, environment badge, total and notes', { 'skip': DOM_SKIP }, async () => {
-    const host = await openViewWith ('balance', { 'account': 'main' }, balancePayload ('live'));
+test ('view table: renders the columns it is sent, formats each kind and sorts by every column', { 'skip': DOM_SKIP }, async () => {
+    const payload = tablePayload ();
+    const host = await openViewWith ('table', { 'exchange': 'binance', 'data': 'funding_rate_history', 'symbols': payload.symbols }, payload);
     try {
         const document = host.document;
-        assert.equal (document.getElementById ('venue').textContent, 'Binance');
-        assert.equal (document.getElementById ('account').textContent, 'main');
-        const env = document.getElementById ('env');
-        assert.equal (env.textContent, 'LIVE');
-        assert.equal (env.className, 'env live');
-        assert.equal (env.title, 'Live account: real funds');
-        assert.equal (document.getElementById ('hero').hidden, false);
-        assert.match (document.getElementById ('figure').textContent, /^≈ [\d,.]+ USDT$/);
-        assert.match (document.getElementById ('context').textContent, /^partial value · \d+ of \d+ assets priced$/);
-        assert.equal (document.getElementById ('note').hidden, false);
+        assert.equal (document.getElementById ('status').textContent, '');
+        assert.equal (document.getElementById ('heading').textContent, 'Funding rate history');
+        assert.equal (document.getElementById ('venue').textContent, 'Binance · BTC/USDT:USDT · 12 rows');
+        assert.equal (document.getElementById ('refresh').hidden, false);
+        assert.deepEqual ([ ...document.querySelectorAll ('thead button') ].map ((button: any) => button.textContent.trim ()), [ 'Time', 'Funding rate' ]);
+        assert.equal (rowsOf (document).length, 12);
+        assert.match (document.querySelector ('caption').textContent, /^Funding rate history on Binance\. Column headers sort the table/);
+        const rates = rowsOf (document).map ((row: any) => row.cells[1].textContent);
+        assert.deepEqual (rates.slice (0, 6), [ '+0.0100%', '+0.0059%', '−0.0021%', '+0.0083%', '+0.0100%', '0.0000%' ]);
+        assert.equal (rowsOf (document)[2].cells[1].querySelector ('.delta.down') !== null, true);
+        assertClean (host, 'table');
+        await sortEveryColumn (host, 'table');
     } finally {
         await host.close ();
     }
-    const practice = await openViewWith ('balance', { 'account': 'testnet' }, balancePayload ('sandbox'));
+});
+
+test ('view table: text, side, price and number columns, missing cells, hostile text and an empty result', { 'skip': DOM_SKIP }, async () => {
+    const base = { 'view': 'table', 'ui': 'displayed', 'exchange': 'binance', 'exchangeName': 'Binance', 'data': 'trades', 'title': 'Recent trades', 'symbols': [ 'BTC/USDT' ], 'summary': { 'count': 0, 'rows': [] } };
+    const columns = [ { 'key': 'symbol', 'label': 'Symbol', 'kind': 'text' }, { 'key': 'side', 'label': 'Side', 'kind': 'side' }, { 'key': 'price', 'label': 'Price', 'kind': 'price' }, { 'key': 'amount', 'label': 'Amount', 'kind': 'number' }, { 'key': 'extra', 'label': 'Extra', 'kind': 'unknown-kind' } ];
+    const rows = [ [ 'BTC/USDT', 'buy', 94250.12, 0.4885, 1 ], [ HOSTILE, 'sell', null, 12345678.9, 2 ], [ 'ETH/USDT', 7, 'x', undefined, 3 ], 'not a row' ];
+    const host = await openViewWith ('table', {}, { ...base, columns, rows });
     try {
-        const env = practice.document.getElementById ('env');
-        assert.equal (env.textContent, 'TESTNET');
-        assert.equal (env.className, 'env', 'a practice account is never styled as live');
+        const document = host.document;
+        assert.deepEqual ([ ...document.querySelectorAll ('thead button') ].map ((button: any) => button.textContent.trim ()), [ 'Symbol', 'Side', 'Price', 'Amount' ], 'a column of an unknown kind is not drawn');
+        const cells = rowsOf (document).map ((row: any) => [ ...row.cells ].map ((cell: any) => cell.textContent));
+        assert.deepEqual (cells, [ [ 'BTC/USDT', 'Buy', '94,250.12', '0.4885' ], [ HOSTILE, 'Sell', '–', '12.35M' ], [ 'ETH/USDT', '–', '–', '–' ], [ '–', '–', '–', '–' ] ]);
+        assert.ok (document.querySelector ('.side.up') !== null && document.querySelector ('.side.down') !== null);
+        assert.equal (rowsOf (document)[0].cells[0].tagName, 'TH', 'a leading text column is the row header');
+        assertInert (host, 'table');
+        assertClean (host, 'table');
+        await sortEveryColumn (host, 'table kinds');
     } finally {
-        await practice.close ();
+        await host.close ();
+    }
+    const empty = await openViewWith ('table', {}, { ...base, 'columns': [], 'rows': [] });
+    try {
+        assert.equal (rowsOf (empty.document).length, 0);
+        assert.match (empty.document.getElementById ('board').textContent, /No rows were returned/);
+        assert.equal (empty.document.getElementById ('search').hidden, true);
+        assert.equal (empty.document.getElementById ('pager').hidden, true);
+        assert.equal (empty.document.getElementById ('frame').className, 'frame plain');
+        assertClean (empty, 'empty table');
+    } finally {
+        await empty.close ();
     }
 });
 
-test ('view orders: an empty list says so, and Refresh re-sends the filter', { 'skip': DOM_SKIP }, async () => {
-    const args = { 'account': 'main', 'symbol': 'LTC/USDT' };
-    const host = await openViewWith ('orders', args, ordersPayload ('live', 'open', 'LTC/USDT'));
+test ('view table: 25 rows a page, a search over what the cells show, and the CCXT mark behind the rows', { 'skip': DOM_SKIP }, async () => {
+    const start = Date.UTC (2026, 10, 23, 12, 0, 0);
+    const rows = Array.from ({ 'length': 60 }, (_, index) => [ start - index * 1000, (index % 3 === 0) ? 'sell' : 'buy', 100 + index, 0.5 ]);
+    const payload = { 'view': 'table', 'ui': 'displayed', 'exchange': 'binance', 'exchangeName': 'Binance', 'data': 'trades', 'title': 'Recent trades', 'symbols': [ 'BTC/USDT' ], 'summary': { 'count': 60, 'rows': [] },
+        'columns': [ { 'key': 'timestamp', 'label': 'Time', 'kind': 'time' }, { 'key': 'side', 'label': 'Side', 'kind': 'side' }, { 'key': 'price', 'label': 'Price', 'kind': 'price' }, { 'key': 'amount', 'label': 'Amount', 'kind': 'number' } ], rows };
+    const host = await openViewWith ('table', {}, payload);
     try {
         const document = host.document;
-        assert.ok (document.querySelector ('table') === null);
-        assert.equal (document.querySelector ('#board .empty').textContent, 'No open orders for LTC/USDT.');
-        assert.equal (document.getElementById ('heading').textContent, 'Open orders · LTC/USDT');
-        assert.equal (document.getElementById ('readout').hidden, true);
-        assertClean (host, 'orders empty');
-        document.getElementById ('refresh').click ();
-        await host.settle ();
-        const call = host.requests ('tools/call')[0];
-        assert.deepEqual (call.params, { 'name': 'show_orders', 'arguments': args });
-        await host.respond (call, { 'content': [], 'structuredContent': ordersPayload ('live', 'open') });
-        assert.equal (rowsOf (document).length, ordersPayload ('live', 'open').orders.length);
-        assertClean (host, 'orders after refresh');
+        const byId = (id: string) => document.getElementById (id);
+        const prices = () => rowsOf (document).map ((row: any) => row.cells[2].textContent);
+        const type = (text: string) => {
+            byId ('search').value = text;
+            byId ('search').dispatchEvent (new host.window.Event ('input', { 'bubbles': true }));
+        };
+        assert.equal (document.querySelectorAll ('#mark path').length, 8, 'the CCXT mark is drawn');
+        assert.equal (byId ('mark').getAttribute ('aria-hidden'), 'true');
+        assert.equal (byId ('frame').className, 'frame');
+        assert.equal (byId ('search').hidden, false);
+        assert.equal (byId ('pager').hidden, false);
+        assert.equal (rowsOf (document).length, 25);
+        assert.equal (byId ('range').textContent, '1–25 of 60');
+        assert.equal (byId ('previous').disabled, true);
+        assert.equal (prices ()[0], '100.00');
+        byId ('next').click ();
+        assert.equal (byId ('range').textContent, '26–50 of 60');
+        assert.equal (prices ()[0], '125.00');
+        byId ('next').click ();
+        assert.equal (rowsOf (document).length, 10);
+        assert.equal (byId ('range').textContent, '51–60 of 60');
+        assert.equal (byId ('next').disabled, true);
+        byId ('previous').click ();
+        assert.equal (byId ('range').textContent, '26–50 of 60');
+        // sorting orders every row, not the page, and goes back to the first page
+        headerButton (document, 'Price').click ();
+        assert.equal (byId ('range').textContent, '1–25 of 60');
+        assert.equal (prices ()[0], '159.00');
+        assert.equal (rowsOf (document).filter ((row: any) => row.tabIndex === 0).length, 1);
+        type ('sell');
+        assert.equal (byId ('venue').textContent, 'Binance · BTC/USDT · 20 of 60 rows');
+        assert.equal (rowsOf (document).length, 20);
+        assert.ok (rowsOf (document).every ((row: any) => row.cells[1].textContent === 'Sell'));
+        assert.equal (byId ('pager').hidden, true, 'one page needs no pager');
+        type ('  SELL 157 ');
+        assert.deepEqual (prices (), [ '157.00' ]);
+        type ('no such row');
+        assert.equal (rowsOf (document).length, 0);
+        assert.equal (byId ('pager').hidden, false);
+        assert.equal (byId ('range').textContent, 'No rows match the search.');
+        assert.equal (byId ('next').hidden, true);
+        type ('');
+        assert.equal (byId ('venue').textContent, 'Binance · BTC/USDT · 60 rows');
+        assert.equal (byId ('range').textContent, '1–25 of 60');
+        assertClean (host, 'paged table');
     } finally {
         await host.close ();
     }
@@ -164,6 +219,24 @@ test ('view tickers: a single market is a hero figure with stats, not a table', 
     }
 });
 
+test ('view tickers: a sub-1 last price with more decimals than shown is rounded, never to "0"', { 'skip': DOM_SKIP }, async () => {
+    const payload = tickersPayload ();
+    const doge = payload.tickers.find ((ticker: any) => ticker.symbol === 'DOGE/USDT');
+    Object.assign (doge, { 'last': 0.31897037, 'bid': 0.31895443, 'ask': 0.31898632, 'high': 0.32244005, 'low': 0.31578067 });
+    const xrp = payload.tickers.find ((ticker: any) => ticker.symbol === 'XRP/USDT');
+    Object.assign (xrp, { 'last': 2.1922106, 'bid': 2.192101, 'ask': 2.1923202, 'high': 2.2260104, 'low': 2.1702885 });
+    const host = await openViewWith ('tickers', { 'exchange': 'binance', 'symbols': payload.symbols }, payload);
+    try {
+        const lastOf = (symbol: string) => (rowsOf (host.document).find ((row: any) => row.cells[0].textContent.trim () === symbol) as any).cells[1].textContent;
+        assert.equal (lastOf ('DOGE/USDT'), '0.31897');
+        assert.equal (lastOf ('XRP/USDT'), '2.192211');
+        // a last price that fits keeps its own decimals; noisy bid/ask do not widen it
+        assert.equal (lastOf ('BTC/USDT'), '94,250.12');
+    } finally {
+        await host.close ();
+    }
+});
+
 test ('view tickers: requested symbols without a ticker are named in the status line', { 'skip': DOM_SKIP }, async () => {
     const payload = tickersPayload ();
     payload.symbols = [ ...payload.symbols, 'GONE/USDT' ];
@@ -177,10 +250,11 @@ test ('view tickers: requested symbols without a ticker are named in the status 
 });
 
 test ('views: a Refresh keeps the sort order and the keyboard focus on the same row', { 'skip': DOM_SKIP }, async () => {
-    const host = await openViewWith ('positions', { 'account': 'main' }, positionsPayload ('live', 'mixed'));
+    const args = { 'exchange': 'binance', 'symbols': tickersPayload ().symbols };
+    const host = await openViewWith ('tickers', args, tickersPayload ());
     try {
         const document = host.document;
-        document.querySelectorAll ('thead button')[0].click ();
+        document.querySelectorAll ('thead button')[1].click ();
         const order = firstColumn (document);
         const row = rowsOf (document)[2];
         row.focus ();
@@ -188,19 +262,106 @@ test ('views: a Refresh keeps the sort order and the keyboard focus on the same 
         const readout = document.getElementById ('readout').textContent;
         document.getElementById ('refresh').click ();
         await host.settle ();
-        await host.respond (host.requests ('tools/call')[0], { 'content': [], 'structuredContent': positionsPayload ('live', 'mixed') });
+        await host.respond (host.requests ('tools/call')[0], { 'content': [], 'structuredContent': tickersPayload () });
         assert.deepEqual (firstColumn (document), order);
         assert.ok (document.activeElement !== row, 'the table was rebuilt');
         assert.equal (document.activeElement.getAttribute ('data-key'), key);
         assert.equal (document.activeElement.tabIndex, 0);
         assert.equal (document.getElementById ('readout').textContent, readout, 'and its readout is showing again');
-        assertClean (host, 'positions after refresh');
+        assertClean (host, 'tickers after refresh');
     } finally {
         await host.close ();
     }
 });
 
-// one hostile string in every string field of a payload, whatever the field is
+// The view-initiated calls go to the host as ordinary tools/call requests: the original
+// arguments plus what the user changed, nothing that ties them to a server session.
+test ('view chart: Refresh and a timeframe switch call show_chart through the host', { 'skip': DOM_SKIP }, async () => {
+    const args = { 'exchange': 'binance', 'symbol': 'BTC/USDT', 'timeframe': '1h', 'limit': 200 };
+    const host = await openViewWith ('chart', args, chartPayload ());
+    try {
+        const document = host.document;
+        assert.equal (document.getElementById ('status').textContent, '');
+        assert.equal (document.getElementById ('refresh').hidden, false);
+        document.getElementById ('refresh').click ();
+        await host.settle ();
+        let calls = host.requests ('tools/call');
+        assert.equal (calls.length, 1);
+        assert.deepEqual (calls[0].params, { 'name': 'show_chart', 'arguments': args });
+        await host.respond (calls[0], { 'content': [], 'structuredContent': chartPayload ('1h', 200) });
+        assert.equal (document.getElementById ('status').textContent, '');
+        const daily = Array.from (document.querySelectorAll ('#timeframes button')).find ((button: any) => button.textContent === '1d') as any;
+        assert.ok (daily !== undefined, 'the timeframe switch offers 1d');
+        daily.click ();
+        await host.settle ();
+        calls = host.requests ('tools/call');
+        assert.equal (calls.length, 2);
+        assert.deepEqual (calls[1].params, { 'name': 'show_chart', 'arguments': { ...args, 'timeframe': '1d' } });
+        await host.respond (calls[1], { 'content': [], 'structuredContent': chartPayload ('1d', 200) });
+        assert.equal (document.getElementById ('status').textContent, '');
+        const pressed = Array.from (document.querySelectorAll ('#timeframes button')).find ((button: any) => button.getAttribute ('aria-pressed') === 'true') as any;
+        assert.equal (pressed.textContent, '1d');
+        // a summary-only answer (the server decided no view would render it) keeps the chart
+        // on screen and says why, instead of drawing nothing
+        document.getElementById ('refresh').click ();
+        await host.settle ();
+        const summaryOnly = chartPayload ('1d', 200);
+        delete summaryOnly.candles;
+        delete summaryOnly.timeframes;
+        summaryOnly.ui = 'unsupported';
+        await host.respond (host.requests ('tools/call')[2], { 'content': [], 'structuredContent': summaryOnly });
+        assert.equal (document.getElementById ('status').textContent, 'Could not load: the server sent a summary without the data for this view (ui: unsupported)');
+        assert.equal (document.getElementById ('refresh').disabled, false);
+        assertClean (host, 'chart after reloads');
+    } finally {
+        await host.close ();
+    }
+});
+
+test ('view orderbook: Refresh calls show_orderbook through the host with the original arguments', { 'skip': DOM_SKIP }, async () => {
+    const args = { 'exchange': 'binance', 'symbol': 'BTC/USDT', 'limit': 50 };
+    const host = await openViewWith ('orderbook', args, bookPayload ());
+    try {
+        const document = host.document;
+        document.getElementById ('refresh').click ();
+        await host.settle ();
+        const calls = host.requests ('tools/call');
+        assert.equal (calls.length, 1);
+        assert.deepEqual (calls[0].params, { 'name': 'show_orderbook', 'arguments': args });
+        const next = bookPayload (10);
+        await host.respond (calls[0], { 'content': [], 'structuredContent': next });
+        assert.doesNotMatch (document.getElementById ('status').textContent, /Could not load/);
+        assertClean (host, 'orderbook after refresh');
+    } finally {
+        await host.close ();
+    }
+});
+
+// "attached" is the hosted server's answer when it could not tell whether the host renders
+// views: the dataset is there, so the view draws it exactly like a "displayed" one
+test ('views: an "attached" payload is drawn like a "displayed" one; a summary-only first result says why', { 'skip': DOM_SKIP }, async () => {
+    for (const [ view, payload ] of [ [ 'chart', chartPayload () ], [ 'orderbook', bookPayload () ], [ 'tickers', tickersPayload () ], [ 'table', tablePayload () ] ] as [ string, any ][]) {
+        const attached = await openViewWith (view, {}, { ...payload, 'ui': 'attached' });
+        try {
+            assert.doesNotMatch (attached.document.getElementById ('status').textContent, /Could not load/, view);
+            assertClean (attached, view + ' attached');
+        } finally {
+            await attached.close ();
+        }
+        for (const status of [ 'unsupported', 'unknown', 'off' ]) {
+            const host = await openViewWith (view, {}, { 'view': view, 'ui': status, 'exchange': 'binance', 'exchangeName': 'Binance', 'summary': {} });
+            try {
+                assert.equal (host.document.getElementById ('status').textContent, 'Could not load: the server sent a summary without the data for this view (ui: ' + status + ')', view + ' ' + status);
+                assert.deepEqual (host.errors, []);
+            } finally {
+                await host.close ();
+            }
+        }
+    }
+});
+
+// one hostile string in every string field of a payload, whatever the field is (but the
+// fields a view or the bridge dispatches on: poisoned, the payload would rightly be refused)
 function poison (value: any): any {
     if (typeof value === 'string') {
         return HOSTILE;
@@ -211,8 +372,7 @@ function poison (value: any): any {
     if (value !== null && typeof value === 'object') {
         const out: Record<string, any> = {};
         for (const [ key, item ] of Object.entries (value)) {
-            // the two fields a view dispatches on: poisoned, it would (rightly) refuse the payload
-            out[key] = (key === 'view' || key === 'environment' || key === 'candlesEnvironment' || key === 'timeframe') ? item : poison (item);
+            out[key] = (key === 'view' || key === 'ui' || key === 'timeframe') ? item : poison (item);
         }
         return out;
     }
@@ -239,17 +399,15 @@ function corrupt (value: any, replacement: any): any {
 
 const ALL_VIEWS: [ string, Record<string, any> ][] = [
     [ 'tickers', tickersPayload () ],
-    [ 'balance', balancePayload ('live') ],
-    [ 'orders', ordersPayload ('live', 'all') ],
-    [ 'positions', positionsPayload ('live', 'mixed') ],
     [ 'chart', chartPayload () ],
     [ 'orderbook', bookPayload () ],
+    [ 'table', tablePayload () ],
 ];
 
 for (const [ view, payload ] of ALL_VIEWS) {
     test ('view ' + view + ': hostile strings in the payload are rendered as text', { 'skip': DOM_SKIP }, async () => {
         const hostile = poison (payload);
-        const host = await openViewWith (view, { 'account': HOSTILE, 'exchange': HOSTILE, 'symbol': HOSTILE }, hostile);
+        const host = await openViewWith (view, { 'exchange': HOSTILE, 'symbol': HOSTILE }, hostile);
         try {
             assertInert (host, view);
             assert.deepEqual (host.errors, []);
@@ -290,7 +448,7 @@ for (const [ view, payload ] of ALL_VIEWS) {
     });
 
     test ('view ' + view + ': a payload of the wrong shape is refused with a message, not an exception', { 'skip': DOM_SKIP }, async () => {
-        for (const bad of [ {}, { 'view': view }, { 'view': 'nope' }, { 'view': view, 'tickers': 'x', 'balances': 1, 'orders': {}, 'positions': null, 'candles': 'x', 'bids': 1, 'asks': 2 } ]) {
+        for (const bad of [ {}, { 'view': view }, { 'view': 'nope' }, { 'view': view, 'tickers': 'x', 'candles': 'x', 'bids': 1, 'asks': 2 } ]) {
             const host = await openViewWith (view, {}, bad);
             try {
                 assert.equal (host.document.getElementById ('status').textContent, 'Could not load: the host sent data this view cannot display.');
@@ -302,7 +460,7 @@ for (const [ view, payload ] of ALL_VIEWS) {
         }
         // List entries that are not objects (for the chart's candles and the book's levels:
         // not arrays) are skipped, not dereferenced.
-        const junk: Record<string, any> = { 'view': view, 'tickers': [ null, 1, 'x' ], 'balances': [ null, 1, 'x' ], 'orders': [ null, 1, 'x' ], 'positions': [ null, 1, 'x' ], 'candles': [ null, 1, 'x', {} ], 'bids': [ null, 1, 'x', [] ], 'asks': [ null, 1, 'x', [] ] };
+        const junk: Record<string, any> = { 'view': view, 'tickers': [ null, 1, 'x' ], 'candles': [ null, 1, 'x', {} ], 'bids': [ null, 1, 'x', [] ], 'asks': [ null, 1, 'x', [] ] };
         const host = await openViewWith (view, {}, junk);
         try {
             assertClean (host, view + ' with junk entries');

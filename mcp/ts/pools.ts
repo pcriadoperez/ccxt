@@ -2,7 +2,7 @@ import { Agent } from 'https';
 import { log } from './logging.js';
 import { registerSecret, redact } from './redact.js';
 import { ensureMarketsLoaded } from './markets.js';
-import { unescapePem, credentialSetupHelp, hasOwn } from './config.js';
+import { unescapePem, credentialSetupHelp } from './config.js';
 import type { AccountConfig, ResolvedConfig } from './types.js';
 import { CREDENTIAL_FIELDS } from './types.js';
 
@@ -153,6 +153,28 @@ export class ExchangePools {
         }
     }
 
+    // A public ccxt.pro instance for the live-view hub (ts/live/hub.ts): never pooled and never
+    // shared with watch_* streams or REST calls. newUpdates is OFF, because the hub reads each
+    // stream's whole cache (the candle window, the full book), and the markets are taken from
+    // the REST instance the caller already resolved, so nothing is loaded twice. undefined
+    // when the exchange has no WebSocket implementation.
+    createLiveInstance (exchangeId: string, marketType: string | undefined, rest: any, prediction = false): any | undefined {
+        if (!this.deps.isKnownExchange (exchangeId)) {
+            throw new UnknownExchangeError (exchangeId, this.deps.closestMatches (exchangeId, this.deps.allExchangeIds ()));
+        }
+        const cls = this.deps.exchangeClass (exchangeId, prediction);
+        const exchangeOptions = this.config.settings.exchangeOptions[exchangeId];
+        const exchange = new cls (this.constructorConfig ({ 'options': { ...(exchangeOptions ?? {}), 'newUpdates': false } }));
+        this.hardenInstance (exchange);
+        exchange.options['newUpdates'] = false;
+        exchange.newUpdates = false;
+        if (marketType !== undefined) {
+            exchange.options['defaultType'] = marketType;
+        }
+        shareMarkets (rest, exchange);
+        return exchange;
+    }
+
     private bareCache = new Map<string, any> ();
 
     // metadata-only instance: describe() fields (has, urls, timeframes, requiredCredentials)
@@ -172,8 +194,7 @@ export class ExchangePools {
     }
 
     account (name: string): AccountConfig {
-        // own property only: "toString" or "constructor" must be an unknown account, not a function
-        const account = hasOwn (this.config.accounts, name) ? this.config.accounts[name] : undefined;
+        const account = this.config.accounts[name];
         if (account === undefined) {
             throw new UnknownAccountError (name, Object.keys (this.config.accounts), credentialSetupHelp (this.config.configPath));
         }
@@ -240,32 +261,6 @@ export class ExchangePools {
         return exchange;
     }
 
-    // A detached authenticated instance for the setup form's connection test: built exactly
-    // like a pooled one (same sandbox/demo switch, same hardening) but never cached, so a
-    // failed or abandoned test leaves nothing behind. The caller closes it.
-    buildProbe (account: AccountConfig): any {
-        return this.buildAuthenticated (account);
-    }
-
-    // Drops the cached instance of an account whose record was just replaced (setup form), so
-    // the next call builds one from the new credentials and environment instead of reusing a
-    // client that still signs with the old keys. Closing the old instance does NOT end a
-    // private stream that runs on it — the subscription holds its own reference and would
-    // reconnect with the old keys — so the caller stops those first
-    // (SubscriptionRegistry.stopAccount).
-    evictAuthenticated (accountName: string): void {
-        const exchange = this.authPool.get (accountName);
-        if (exchange !== undefined) {
-            this.authPool.delete (accountName);
-            void closeQuietly (exchange);
-        }
-    }
-
-    // the exchange catalogue this pool instantiates from — what an account must validate against
-    directory (): Pick<PoolsDeps, 'isKnownExchange' | 'allExchangeIds' | 'closestMatches'> {
-        return this.deps;
-    }
-
     // fire-and-forget markets prewarm for configured accounts (never blocks startup)
     prewarm (): void {
         for (const name of Object.keys (this.config.accounts)) {
@@ -284,6 +279,27 @@ export class ExchangePools {
             Promise.allSettled (instances.map ((exchange) => closeQuietly (exchange))),
             new Promise ((resolve) => setTimeout (resolve, 5000)),
         ]);
+    }
+}
+
+// the target reads the source's markets (same objects, no copy): a stream instance must
+// never load markets over the network on its own
+export function shareMarkets (source: any, target: any): void {
+    if (source === undefined || source === null || source.markets === undefined || source.markets === null) {
+        return;
+    }
+    if (typeof target.setMarketsFromExchange === 'function' && target.id === source.id) {
+        try {
+            target.setMarketsFromExchange (source);
+            return;
+        } catch (e) {
+            // fall through to the plain copy
+        }
+    }
+    for (const key of [ 'markets', 'markets_by_id', 'symbols', 'ids', 'currencies', 'currencies_by_id', 'baseCurrencies', 'quoteCurrencies', 'codes' ]) {
+        if (source[key] !== undefined) {
+            target[key] = source[key];
+        }
     }
 }
 

@@ -24,26 +24,6 @@ svg text.pill-text { fill: var(--bg); font-weight: 600; }
 .readout { display: flex; flex-wrap: wrap; gap: 2px 14px; min-height: 20px; margin: 0 0 6px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .readout b { color: var(--text); font-weight: 600; }
 .readout .when { color: var(--text); }
-/* the account overlay: a hairline at the price of each open order, tagged by side in words
-   (colour only reinforces the word) */
-.order, .leader { fill: none; stroke-width: 1; shape-rendering: crispEdges; stroke: var(--text-3); }
-.leader { shape-rendering: auto; }
-.tag { fill: var(--bg); stroke-width: 1; stroke: var(--text-3); }
-.order.buy, .leader.buy, .tag.buy { stroke: var(--up); }
-.order.sell, .leader.sell, .tag.sell { stroke: var(--down); }
-svg text.tag-text { fill: var(--text); font-weight: 600; }
-.overlay { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-top: 6px; color: var(--text-2); }
-.overlay .name { color: var(--text); font-weight: 600; max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* which market the candles are, when the orders are not live ones: its own line, and in the
-   text colour when the two differ — then the lines cannot be read against the candles */
-.overlay .source { flex: 0 0 100%; }
-.overlay .source.differs { color: var(--text); font-weight: 600; }
-/* whether the account is real must never be misread: LIVE is a solid inverted pill, the
-   practice environments an outline — told apart by the word and the form, not by a colour */
-.env { flex: none; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; line-height: 16px; padding: 0 7px; border: 1px solid var(--text-2); border-radius: 999px; color: var(--text-2); white-space: nowrap; }
-.env.live { background: var(--text); border-color: var(--text); color: var(--bg); }
-#orderswrap { margin-bottom: 8px; }
-#orderswrap td:nth-child(-n+2), #orderswrap th:nth-child(-n+2), #orderswrap td:last-child, #orderswrap th:last-child { text-align: left; }
 </style>
 </head>
 <body>
@@ -52,7 +32,7 @@ svg text.tag-text { fill: var(--text); font-weight: 600; }
         <div class="title"><h1 id="symbol">Chart</h1><span class="venue" id="venue"></span></div>
         <div class="hero"><span class="value" id="last">–</span><span class="delta" id="change"></span><span class="context" id="range"></span></div>
     </div>
-    <div class="controls">
+    <div class="controls" id="controls">
         <div class="segmented" id="timeframes" role="group" aria-label="Timeframe"></div>
         <button type="button" id="refresh" title="Fetch the latest candles">Refresh</button>
         <button type="button" id="toggle" aria-pressed="false" title="Show the candles as a table">Table</button>
@@ -60,12 +40,11 @@ svg text.tag-text { fill: var(--text); font-weight: 600; }
 </div>
 <div class="readout" id="readout" aria-live="off"></div>
 <div class="plot" id="plot"></div>
-<div class="overlay" id="overlay" hidden></div>
-<div class="scroll" id="orderswrap" hidden></div>
 <div class="scroll" id="tablewrap" hidden></div>
 <div class="status" id="status" role="status">Waiting for data…</div>
 <script>
 /* @include bridge.js */
+/* @include live.js */
 </script>
 <script>
 (function () {
@@ -78,18 +57,15 @@ svg text.tag-text { fill: var(--text); font-weight: 600; }
     var AXIS_BOTTOM = 22;
     var AXIS_MIN = 56;
     var PAD_TOP = 8;
-    var MAX_ORDERS = 50;
-    var TAG_HEIGHT = 16;
-    var ENVIRONMENTS = { live: 'LIVE', sandbox: 'TESTNET', demo: 'DEMO' };
     var data = null;
-    var orders = null; // the account overlay: null on a plain chart
     var args = null;
     var hover = -1;
     var digits; // decimals shared by every price of the dataset (undefined: each value picks its own)
     var busy = false;
     var layout = null;
+    var history = 200; // candles kept while live updates append: the requested limit (at least what the result held), up to 1000
     var nodes = {};
-    [ 'symbol', 'venue', 'last', 'change', 'range', 'timeframes', 'refresh', 'toggle', 'readout', 'plot', 'overlay', 'orderswrap', 'tablewrap', 'status' ].forEach (function (id) {
+    [ 'symbol', 'venue', 'last', 'change', 'range', 'timeframes', 'refresh', 'toggle', 'readout', 'plot', 'tablewrap', 'status', 'controls' ].forEach (function (id) {
         nodes[id] = document.getElementById (id);
     });
 
@@ -318,204 +294,6 @@ svg text.tag-text { fill: var(--text); font-weight: 600; }
         return result;
     }
 
-    // The account overlay (show_chart with `account`): that account's open orders on this
-    // symbol. Only an order with a price can be placed on a price scale; every field is
-    // optional and none is trusted to have its type.
-    function overlayOrders () {
-        if (!Array.isArray (data.orders)) {
-            return null;
-        }
-        var label = function (value) { return (typeof value === 'string' && value) ? value : (app.isNumber (value) ? String (value) : ''); };
-        return data.orders.filter (function (order) {
-            return order && typeof order === 'object' && app.isNumber (order.price) && order.price > 0;
-        }).map (function (order) {
-            var side = label (order.side).toLowerCase ();
-            return {
-                side: (side === 'buy' || side === 'sell') ? side : '',
-                type: label (order.type),
-                price: order.price,
-                amount: (app.isNumber (order.amount) && order.amount > 0) ? order.amount : undefined,
-                filled: (app.isNumber (order.filled) && order.filled >= 0) ? order.filled : undefined,
-                where: ''
-            };
-        });
-    }
-
-    function tagLabel (group) {
-        var name = (group.side === 'buy') ? 'Buy' : ((group.side === 'sell') ? 'Sell' : ((group.count > 1) ? 'orders' : 'Order'));
-        if (group.count === 1) {
-            return name + ((group.amount !== undefined) ? ' ' + app.compact (group.amount) : '');
-        }
-        if (!group.side) {
-            return group.count + ' ' + name;
-        }
-        return name + ' ×' + group.count + ((group.amount !== undefined) ? ' · ' + app.compact (group.amount) : '');
-    }
-
-    // Orders whose lines are within a few px of each other and on the same side share one
-    // tag ("Buy ×3 · 0.75"). When there are still more tags than fit the plot, it is cut into
-    // as many bands as fit and each band gets one tag, whatever the sides in it ("5 orders"),
-    // rather than tags being dropped.
-    function groupOrders (visible, bands) {
-        var groups = [];
-        visible.forEach (function (order) {
-            var group = groups[groups.length - 1];
-            var band = bands ? Math.max (0, Math.min (bands - 1, Math.floor (((order.y - PAD_TOP) * bands) / PRICE_HEIGHT))) : 0;
-            if (!group || (bands ? (group.band !== band) : (order.y - group.last > 3 || group.side !== order.side))) {
-                group = { side: order.side, band: band, count: 0, amount: 0, first: order.y, last: order.y };
-                groups.push (group);
-            }
-            group.count++;
-            group.last = order.y;
-            group.amount = (group.amount === undefined || order.amount === undefined) ? undefined : group.amount + order.amount;
-            if (group.side !== order.side) {
-                group.side = '';
-            }
-        });
-        return groups;
-    }
-
-    // Each tag wants to sit on its line. Tags that would overlap form a block that is centred
-    // on the lines it belongs to (and kept inside the plot), so a cluster of orders fans out
-    // to both sides instead of trailing off downwards.
-    function placeTags (groups, spacing, floor, ceiling) {
-        var blocks = [];
-        groups.forEach (function (entry, index) {
-            entry.anchor = (entry.first + entry.last) / 2;
-            var block = { from: index, count: 1, sum: entry.anchor - TAG_HEIGHT / 2 };
-            var settle = function (target) {
-                target.top = Math.max (floor, Math.min (ceiling - (target.count - 1) * spacing, target.sum / target.count));
-            };
-            settle (block);
-            while (blocks.length && blocks[blocks.length - 1].top + blocks[blocks.length - 1].count * spacing > block.top) {
-                var previous = blocks.pop ();
-                // a member's wish for the block's top is its own wish less its offset in the block
-                block = { from: previous.from, count: previous.count + block.count, sum: previous.sum + block.sum - block.count * previous.count * spacing };
-                settle (block);
-            }
-            blocks.push (block);
-        });
-        blocks.forEach (function (block) {
-            for (var offset = 0; offset < block.count; offset++) {
-                groups[block.from + offset].top = Math.round (block.top + offset * spacing);
-            }
-        });
-    }
-
-    // Draws the overlay into its (already attached, so text can be measured) group and
-    // returns how many orders fell outside the visible price range: those are counted under
-    // the plot — rescaling to an order far from the market would flatten the candles.
-    function drawOrders (group, y, top, bottom, plotWidth) {
-        var counts = { shown: 0, above: 0, below: 0, skipped: Math.max (0, orders.length - MAX_ORDERS) };
-        var visible = [];
-        orders.forEach (function (order, index) {
-            if (index >= MAX_ORDERS) {
-                order.where = 'not drawn';
-            } else if (order.price > top) {
-                order.where = 'above range';
-                counts.above++;
-            } else if (order.price < bottom) {
-                order.where = 'below range';
-                counts.below++;
-            } else {
-                order.where = 'on the chart';
-                order.y = Math.round (y (order.price)) + 0.5;
-                counts.shown++;
-                visible.push (order);
-            }
-        });
-        visible.sort (function (a, b) { return (a.y - b.y) || ((a.side < b.side) ? -1 : ((a.side > b.side) ? 1 : 0)); });
-        var drawn = {};
-        visible.forEach (function (order) {
-            var key = order.side + '@' + order.y;
-            if (!drawn[key]) {
-                drawn[key] = true;
-                group.appendChild (app.svg ('line', { 'class': 'order ' + order.side, x1: 0, x2: plotWidth, y1: order.y, y2: order.y }));
-            }
-        });
-        var spacing = TAG_HEIGHT + 2;
-        var most = Math.floor ((PRICE_HEIGHT + 2) / spacing);
-        var groups = groupOrders (visible, 0);
-        if (groups.length > most) {
-            groups = groupOrders (visible, most);
-        }
-        placeTags (groups, spacing, PAD_TOP, PAD_TOP + PRICE_HEIGHT - TAG_HEIGHT);
-        groups.forEach (function (entry) {
-            var text = app.svg ('text', { 'class': 'tag-text', x: plotWidth - 10, y: entry.top + 12, 'text-anchor': 'end' });
-            text.textContent = tagLabel (entry);
-            group.appendChild (text);
-            var measured = (typeof text.getComputedTextLength === 'function') ? text.getComputedTextLength () : 0;
-            var width = Math.ceil ((measured > 0) ? measured : text.textContent.length * 6.6) + 12;
-            var left = plotWidth - 4 - width;
-            var middle = entry.top + TAG_HEIGHT / 2;
-            if (Math.abs (middle - entry.anchor) > 2) {
-                group.insertBefore (app.svg ('path', { 'class': 'leader ' + entry.side, d: 'M' + (left - 14) + ' ' + entry.anchor + 'L' + left + ' ' + middle }), text);
-            }
-            group.insertBefore (app.svg ('rect', { 'class': 'tag ' + entry.side, x: left + 0.5, y: entry.top + 0.5, width: width - 1, height: TAG_HEIGHT - 1, rx: 4 }), text);
-        });
-        return counts;
-    }
-
-    function environmentBadge () {
-        var known = (typeof data.environment === 'string' && Object.prototype.hasOwnProperty.call (ENVIRONMENTS, data.environment)) ? ENVIRONMENTS[data.environment] : '';
-        return known ? app.element ('span', 'env' + ((data.environment === 'live') ? ' live' : ''), known) : null;
-    }
-
-    // the legend line under the plot: whose orders these are, in which environment, and
-    // how many could not be placed on the visible price range
-    function renderOverlay (counts) {
-        var node = nodes.overlay;
-        node.textContent = '';
-        node.hidden = !orders;
-        if (!orders) {
-            return;
-        }
-        var account = (typeof data.account === 'string' && data.account) ? data.account : '';
-        node.appendChild (app.element ('span', '', 'Orders:'));
-        if (account) {
-            var name = app.element ('span', 'name', account);
-            name.title = 'Account ' + account;
-            node.appendChild (name);
-        }
-        var badge = environmentBadge ();
-        if (badge) {
-            node.appendChild (badge);
-        }
-        var plural = function (count) { return count + ((count === 1) ? ' order' : ' orders'); };
-        var summary;
-        if (!orders.length) {
-            summary = 'no open orders with a price on this symbol';
-        } else if (!counts) {
-            summary = plural (orders.length) + ' open';
-        } else {
-            var outside = [];
-            if (counts.above) {
-                outside.push (plural (counts.above) + ' above range');
-            }
-            if (counts.below) {
-                outside.push (outside.length ? counts.below + ' below' : plural (counts.below) + ' below range');
-            }
-            summary = plural (counts.shown) + ' on the chart';
-            if (outside.length) {
-                summary += ' · ' + outside.join (', ');
-            }
-            if (counts.skipped) {
-                summary += ' · ' + counts.skipped + ' more not drawn';
-            }
-        }
-        node.appendChild (app.element ('span', '', summary));
-        // A practice account's orders belong to that environment's market. The server reads
-        // the candles there too; when it could not, they are live prices and say so.
-        var known = function (value) { return (typeof value === 'string' && Object.prototype.hasOwnProperty.call (ENVIRONMENTS, value)) ? ENVIRONMENTS[value] : ''; };
-        var orderSide = known (data.environment);
-        var candleSide = known (data.candlesEnvironment);
-        if (orderSide && candleSide && candleSide !== orderSide) {
-            node.appendChild (app.element ('span', 'source differs', '⚠ Candles are ' + candleSide + ' market prices, the orders are from the ' + orderSide + ' account: the lines are not comparable to these candles'));
-        } else if (orderSide && candleSide && data.environment !== 'live') {
-            node.appendChild (app.element ('span', 'source', 'Candles are ' + candleSide + ' prices too, not the live market'));
-        }
-    }
-
     function renderPlot () {
         var candles = data.candles;
         var host = nodes.plot;
@@ -523,7 +301,6 @@ svg text.tag-text { fill: var(--text); font-weight: 600; }
         layout = null;
         if (!candles.length) {
             host.appendChild (app.element ('div', 'empty', 'No candles were returned for this symbol and timeframe.'));
-            renderOverlay (null);
             return;
         }
         var width = Math.max (240, Math.floor (host.clientWidth || document.documentElement.clientWidth - 28));
@@ -568,7 +345,8 @@ svg text.tag-text { fill: var(--text); font-weight: 600; }
         var x = function (index) { return (index + 0.5) * step; };
         var volumeBase = PAD_TOP + PRICE_HEIGHT + GAP + VOLUME_HEIGHT;
         var svg = app.svg ('svg', { viewBox: '0 0 ' + width + ' ' + height, height: height, role: 'img', tabindex: '0' });
-        svg.setAttribute ('aria-label', 'Candlestick chart of ' + data.symbol + ' on ' + (data.exchangeName || data.exchange) + ', ' + data.timeframe + ' candles' + ((orders && orders.length) ? ', with the open orders of the account marked as horizontal lines' : '') + '. Use the left and right arrow keys to inspect candles, or the Table button for the values.');
+        svg.setAttribute ('aria-label', 'Candlestick chart of ' + data.symbol + ' on ' + (data.exchangeName || data.exchange) + ', ' + data.timeframe + ' candles. Use the left and right arrow keys to inspect candles, or the Table button for the values.');
+        app.watermark (svg, 0, PAD_TOP, plotWidth, PRICE_HEIGHT);
         // price grid + right-hand axis
         priceTicks.forEach (function (tick) {
             var ty = Math.round (y (tick)) + 0.5;
@@ -626,9 +404,6 @@ svg text.tag-text { fill: var(--text); font-weight: 600; }
         svg.appendChild (app.svg ('path', { 'class': 'wick down', d: paths.wickDown }));
         svg.appendChild (app.svg ('path', { 'class': 'body up' + (hollow ? '' : ' solid'), d: paths.bodyUp }));
         svg.appendChild (app.svg ('path', { 'class': 'body down', d: paths.bodyDown }));
-        // open orders of the account: above the candles, below the crosshair and the hit area
-        var orderLayer = app.svg ('g', {});
-        svg.appendChild (orderLayer);
         // last-price marker on the axis
         var last = candles[count - 1];
         var lastY = Math.round (y (last[4])) + 0.5;
@@ -681,7 +456,6 @@ svg text.tag-text { fill: var(--text); font-weight: 600; }
             }
         });
         host.appendChild (svg);
-        renderOverlay ((orders && orders.length) ? drawOrders (orderLayer, y, top, bottom, plotWidth) : null);
     }
 
     // Rebuilds the plot for the same data (new width, locale or time zone): keyboard focus
@@ -723,45 +497,9 @@ svg text.tag-text { fill: var(--text); font-weight: 600; }
         readoutFor (active ? index : data.candles.length - 1);
     }
 
-    // the table twin of the overlay: every order with its price, including those the plot
-    // could only count as outside its range
-    function renderOrdersTable () {
-        var wrap = nodes.orderswrap;
-        wrap.textContent = '';
-        wrap.hidden = nodes.tablewrap.hidden || !orders || !orders.length;
-        if (wrap.hidden) {
-            return;
-        }
-        var table = document.createElement ('table');
-        var head = document.createElement ('tr');
-        [ 'Order', 'Type', 'Price', 'Amount', 'Filled', 'Shown' ].forEach (function (name) {
-            var cell = app.element ('th', '', name);
-            cell.scope = 'col';
-            head.appendChild (cell);
-        });
-        var thead = document.createElement ('thead');
-        thead.appendChild (head);
-        table.appendChild (thead);
-        var body = document.createElement ('tbody');
-        orders.slice ().sort (function (a, b) { return b.price - a.price; }).forEach (function (order) {
-            var row = document.createElement ('tr');
-            var side = app.element ('td', '');
-            side.appendChild (app.element ('span', 'delta' + (order.side ? ((order.side === 'buy') ? ' up' : ' down') : ''), (order.side === 'buy') ? '▲ Buy' : ((order.side === 'sell') ? '▼ Sell' : 'Order')));
-            row.appendChild (side);
-            row.appendChild (app.element ('td', '', order.type || '–'));
-            row.appendChild (app.element ('td', '', app.price (order.price, digits)));
-            row.appendChild (app.element ('td', '', app.compact (order.amount)));
-            row.appendChild (app.element ('td', '', app.compact (order.filled)));
-            row.appendChild (app.element ('td', '', order.where || '–'));
-            body.appendChild (row);
-        });
-        table.appendChild (body);
-        wrap.appendChild (table);
-    }
-
     function renderTable () {
-        renderOrdersTable ();
         var wrap = nodes.tablewrap;
+        var scrolled = wrap.scrollTop;
         wrap.textContent = '';
         if (wrap.hidden || !data.candles.length) {
             return;
@@ -790,6 +528,7 @@ svg text.tag-text { fill: var(--text); font-weight: 600; }
         }
         table.appendChild (body);
         wrap.appendChild (table);
+        wrap.scrollTop = scrolled;
     }
 
     // keepHover: the data has not changed, so the inspected candle is still the same one
@@ -824,23 +563,115 @@ svg text.tag-text { fill: var(--text); font-weight: 600; }
         // The server only sends such rows, but a host can hand over a result it rebuilt
         // itself: a row that is not an array is left out instead of being dereferenced.
         data.candles = data.candles.filter (function (candle) { return Array.isArray (candle); });
-        orders = overlayOrders ();
+        // the window the user asked for: a limit of 10 stays 10 candles, and a short-history
+        // market (fewer candles than asked for) may still grow to the limit
+        history = Math.min (1000, Math.max (data.candles.length, (app.isNumber (data.limit) && data.limit > 0) ? data.limit : data.candles.length));
         setStatus ('');
         render ();
+        live.restart ();
     }
+
+    // Live updates follow the open candle. A chart of a past window (show_chart with since,
+    // ending more than two candles ago) stays as it is, with Refresh: live data would replace
+    // it with the latest candles. So does a render with exchange params, which live_update
+    // cannot repeat (it would show a different series)
+    function staticChart () {
+        if (args && args.params && typeof args.params === 'object' && Object.keys (args.params).length) {
+            return true;
+        }
+        if (!args || args.since === undefined || args.since === null || args.since === '') {
+            return false;
+        }
+        var candles = data.candles;
+        var count = candles.length;
+        if (count < 2) {
+            return true;
+        }
+        var step = candles[count - 1][0] - candles[count - 2][0];
+        return !(step > 0) || candles[count - 1][0] < window.ccxtLive.config.now () - 2 * step;
+    }
+
+    // A live update: every candle from the last one held on. The open candle is replaced,
+    // newer ones are appended, and the oldest drop off so the window keeps its length. The
+    // inspected candle stays the same candle; timeframe buttons and focus are left alone.
+    function merge (chart) {
+        if (!data || !chart || chart.symbol !== data.symbol || chart.timeframe !== data.timeframe || !Array.isArray (chart.candles)) {
+            return;
+        }
+        var incoming = chart.candles.filter (function (candle) { return Array.isArray (candle) && app.isNumber (candle[0]); });
+        incoming.sort (function (a, b) { return a[0] - b[0]; });
+        if (!incoming.length) {
+            return;
+        }
+        var candles = data.candles;
+        var count = candles.length;
+        var step = (count > 1) ? candles[count - 1][0] - candles[count - 2][0] : 0;
+        var held = count ? candles[count - 1][0] : -Infinity;
+        if (count && step > 0 && incoming[0][0] > held + step) {
+            // a gap the update does not cover (a long pause): start again from what it holds
+            candles = incoming.slice ();
+            hover = -1;
+        } else {
+            incoming.forEach (function (candle) {
+                for (var i = candles.length - 1; i >= 0 && candles[i][0] >= candle[0]; i--) {
+                    if (candles[i][0] === candle[0]) {
+                        candles[i] = candle;
+                        return;
+                    }
+                }
+                if (!candles.length || candle[0] > candles[candles.length - 1][0]) {
+                    candles.push (candle);
+                }
+            });
+        }
+        var excess = candles.length - history;
+        if (excess > 0) {
+            candles.splice (0, excess);
+            hover = (hover >= excess) ? hover - excess : -1;
+        }
+        data.candles = candles;
+        digits = priceDigits ();
+        renderHeader ();
+        redraw ();
+        renderTable ();
+    }
+
+    var live = window.ccxtLive.attach ({
+        view: 'chart',
+        slot: nodes.controls,
+        busy: function () { return busy; },
+        request: function () {
+            if (!data || typeof data.symbol !== 'string' || typeof data.timeframe !== 'string' || staticChart ()) {
+                return null;
+            }
+            var request = { exchange: data.exchange || (args && args.exchange), symbol: data.symbol, timeframe: data.timeframe };
+            if (args && typeof args.marketType === 'string') {
+                request.marketType = args.marketType;
+            }
+            if (args && args.prediction === true) {
+                request.prediction = true;
+            }
+            var last = data.candles[data.candles.length - 1];
+            if (last) {
+                request.since = last[0];
+            }
+            return request;
+        },
+        apply: function (content) { merge (content.chart); }
+    });
 
     function reload (changes) {
         if (busy || !data) {
             return;
         }
+        if (live.inFlight ()) {
+            // one request at a time: this one goes out when the live poll has answered
+            live.run (function () { reload (changes); });
+            return;
+        }
         var request = {};
         var base = args || { exchange: data.exchange, symbol: data.symbol, limit: data.limit };
         Object.keys (base).forEach (function (key) { request[key] = base[key]; });
-        // the order overlay belongs to an account: without the original arguments, name it
-        // again or the reloaded chart would silently lose its orders
-        if (!args && typeof data.account === 'string' && data.account) {
-            request.account = data.account;
-        }
         request.timeframe = data.timeframe;
         Object.keys (changes || {}).forEach (function (key) { request[key] = changes[key]; });
         busy = true;
@@ -897,6 +728,7 @@ svg text.tag-text { fill: var(--text); font-weight: 600; }
     }).then (function () {
         if (data) {
             renderTimeframes ();
+            live.start ();
         }
     }, function () {
         setStatus ('Could not connect to the host.', true);

@@ -5,10 +5,10 @@
   },
   "plugins": [
     {
-      "name": "ccxt-mcp",
+      "name": "ccxt",
       "source": {
         "source": "local",
-        "path": "./mcp/plugin"
+        "path": "./mcp/hosted/plugin"
       },
       "policy": {
         "installation": "AVAILABLE",

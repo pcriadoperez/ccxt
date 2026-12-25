@@ -1,14 +1,11 @@
-// Shared table machinery for the ccxt-mcp views that are a sortable list of rows: the price
-// board (tickers) and the account views (balance, orders, positions). Inlined after bridge.js
-// by the same include mechanism (ts/ui.ts); it needs window.ccxtApp and nothing else.
+// Shared table machinery for the ccxt-mcp price board (tickers.html): a sortable list of
+// rows. Inlined after bridge.js by the same include mechanism (ts/ui.ts); it needs
+// window.ccxtApp and nothing else.
 //
-// window.ccxtTable — four pieces, each usable without the ones below it:
+// window.ccxtTable — three pieces:
 //
-//   format        helpers that turn untrusted payload values into text: text, number, time,
-//                 plural, capital, compact, price, percent, quantity, money
 //   labelled (parent, label, value[, tag])
 //                 appends "label <b>value</b>" (a readout or stats entry) and returns it
-//   uniqueKeys () a function (base, index) that makes repeated row keys distinct
 //
 //   loader (options) -> { data, args, busy, setStatus, accept, reload, start }
 //                 the life of a view around its data: the payload gate, the status line, the
@@ -23,12 +20,17 @@
 //                 render     function (): draw what apply () took over
 //                 fallbackArgs  function () -> arguments for a reload when the host never
 //                               sent the original ones
+//                 defer      function (retry) -> true when the reload must wait (a live
+//                            poll is in flight) and retry () will be called, optional
+//                 connected  function (): the host handshake is done, optional
 //
-//   grid (options) -> { build, clear, built, place, restore, setActive, active, sort }
+//   grid (options) -> { build, update, refresh, clear, built, place, restore, setActive, active, sort }
 //                 the table itself: column headers that sort (a row without the value always
 //                 last; third press restores the original order), one tab stop with arrow /
 //                 Home / End movement between rows, the active (pointed at or focused) row,
 //                 and keeping focus, active row and scroll position across a rebuild.
+//                 update () refills the rows in place (same keys: false otherwise, and the
+//                 caller rebuilds), re-sorting them only when the order changed.
 //       options   board      the element the table is built into
 //                 columns    [ { key, label, hint, fill (cell, row) [, short, unit (),
 //                            className, text, left, header ] } ] — `text` sorts A→Z first and
@@ -39,131 +41,20 @@
 //                 caption    function () -> the sentence that opens the table's caption
 //                 beforeRows function (rows), optional: called before the rows are filled
 //                 onActive   function (index, row), optional: the active row changed
+//                 visible    function (ordered) -> the rows to draw, optional: a page of the
+//                            sorted rows (refresh () draws again after it changes)
+//                 onSort     function (), optional: a column header changed the order
 //                            (index -1 and no row: none is active)
-//
-//   accountView (view) -> { data, rows, nodes, setNote, start }
-//                 everything the three account views have in common, built on the two above:
-//                 the account / environment heading, the readout under the table, the note
-//                 line and the render cycle. `view` supplies what differs: name, list, tool,
-//                 noun, hint, columns, normalize (entry, index), caption (), header (),
-//                 empty (), readout (node, row), fallbackArgs ().
 (function () {
     'use strict';
     var app = window.ccxtApp;
 
-    // ---- format ---------------------------------------------------------------------
-
-    // every field of the payload is optional and none of it is trusted to have its type
-    function text (value) {
-        if (app.isNumber (value)) {
-            return String (value);
-        }
-        return (typeof value === 'string' && value) ? value : undefined;
-    }
-
-    function number (value) {
-        // "+ 0" turns a negative zero into zero: it would print as "-0"
-        return app.isNumber (value) ? value + 0 : undefined;
-    }
-
-    // outside the range a Date can hold, bridge.dateTime would throw
-    function time (value) {
-        return (app.isNumber (value) && Math.abs (value) <= 8.64e15) ? value : undefined;
-    }
-
-    function plural (count, word) {
-        return count + ' ' + word + ((count === 1) ? '' : 's');
-    }
-
-    function capital (value) {
-        return value ? value.charAt (0).toUpperCase () + value.slice (1) : value;
-    }
-
-    // the bridge's formatter: the host's locale, and never a zero with a minus sign
-    function localized (value, options) {
-        return app.number (value, options);
-    }
-
-    // bridge.compact, bridge.price and bridge.percent stop at "T": beyond it, and below what
-    // fits a table cell, a number is written with its exponent instead of a row of zeros
-    function exponent (value) {
-        return value.toExponential (2).replace (/-/g, '−').replace ('e+', 'e');
-    }
-
-    function extreme (value) {
-        var size = Math.abs (value);
-        return size >= 1e15 || (size > 0 && size < 1e-8);
-    }
-
-    function compact (value) {
-        return (app.isNumber (value) && extreme (value)) ? exponent (value) : app.compact (value);
-    }
-
-    function price (value) {
-        return (app.isNumber (value) && extreme (value)) ? exponent (value) : app.price (value);
-    }
-
-    function percent (value) {
-        if (app.isNumber (value) && Math.abs (value) >= 1e15) {
-            return ((value > 0) ? '+' : '−') + exponent (Math.abs (value)) + '%';
-        }
-        // a loss too small to print is not "−0.00%"
-        return app.percent ((app.isNumber (value) && Math.abs (value) < 0.005) ? 0 : value);
-    }
-
-    // An amount of an asset or of contracts: the digits the venue reported, up to ~9
-    // significant ones (bridge.price pads to two decimals, which reads as money).
-    function quantity (value) {
-        if (!app.isNumber (value)) {
-            return '–';
-        }
-        var size = Math.abs (value);
-        if (size === 0) {
-            return '0';
-        }
-        if (size >= 1e9 || extreme (value)) {
-            return compact (value);
-        }
-        if (size < 1) {
-            return localized (value, { maximumSignificantDigits: 6 });
-        }
-        return localized (value, { maximumFractionDigits: Math.max (0, 8 - Math.floor (Math.log (size) / Math.LN10 + 1e-9)) });
-    }
-
-    // a value in the quote or settle currency
-    function money (value) {
-        if (!app.isNumber (value)) {
-            return '–';
-        }
-        var size = Math.abs (value);
-        if (size >= 1e9) {
-            return compact (value);
-        }
-        if (size >= 1 || size === 0) {
-            return localized (value, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        }
-        return price (value);
-    }
-
+    // "label <b>value</b>" — textContent only, so a payload value can never become markup
     function labelled (parent, label, value, tag) {
         var item = app.element (tag || 'span', '', label + ' ');
         item.appendChild (app.element ('b', '', value));
         parent.appendChild (item);
         return item;
-    }
-
-    // A row key that is not unique hands focus (and the readout) to the first row sharing it
-    // when the board is rebuilt, so a repeated key gets its ordinal. Rows are normalized in
-    // order, index 0 first: that is where the count starts over.
-    function uniqueKeys () {
-        var seenKeys = {};
-        return function (base, index) {
-            if (index === 0) {
-                seenKeys = {};
-            }
-            var count = seenKeys['k' + base] = (seenKeys['k' + base] || 0) + 1;
-            return (count === 1) ? base : base + '#' + count;
-        };
     }
 
     // ---- loader ---------------------------------------------------------------------
@@ -191,7 +82,7 @@
         };
 
         self.reload = function () {
-            if (self.busy || !self.data) {
+            if (self.busy || !self.data || (options.defer && options.defer (self.reload))) {
                 return;
             }
             var request = {};
@@ -233,6 +124,9 @@
                 onContext: function () { options.render (); }
             }).then (function () {
                 nodes.refresh.hidden = !self.data || !app.canCallTools ();
+                if (options.connected) {
+                    options.connected ();
+                }
             }, function () {
                 self.setStatus ('Could not connect to the host.', true);
             });
@@ -287,12 +181,66 @@
             return (order * sort.direction) || (a.index - b.index);
         }
 
+        function fillLine (line, row) {
+            line.textContent = '';
+            columns.forEach (function (column) {
+                var cell = app.element (column.header ? 'th' : 'td', cellClass (column));
+                if (column.header) {
+                    cell.scope = 'row';
+                }
+                column.fill (cell, row);
+                line.appendChild (cell);
+            });
+        }
+
+        // New values for the same rows: the <tr> elements stay (and with them focus, the
+        // active row and the tab stop), only their cells are rebuilt
+        function update () {
+            if (!parts) {
+                return false;
+            }
+            var rows = options.rows ();
+            var lines = {};
+            var count = 0;
+            Array.prototype.forEach.call (parts.body.rows, function (line) {
+                lines['$' + line.getAttribute ('data-key')] = line;
+                count++;
+            });
+            var same = count === rows.length && Object.keys (lines).length === count && rows.every (function (row) {
+                return lines['$' + row.key] && Number (lines['$' + row.key].getAttribute ('data-index')) === row.index;
+            });
+            if (!same) {
+                return false;
+            }
+            var ordered = rows.slice ();
+            if (sort.key) {
+                ordered.sort (compare);
+            }
+            if (options.beforeRows) {
+                options.beforeRows (rows);
+            }
+            ordered.forEach (function (row) { fillLine (lines['$' + row.key], row); });
+            var moved = ordered.some (function (row, position) { return parts.body.rows[position] !== lines['$' + row.key]; });
+            if (moved) {
+                var kept = place ();
+                ordered.forEach (function (row) { parts.body.appendChild (lines['$' + row.key]); });
+                restore (kept);
+            }
+            if (active >= 0 && options.onActive) {
+                options.onActive (active, rows[active]);
+            }
+            return true;
+        }
+
         function fillBody () {
             var body = parts.body;
             var rows = options.rows ();
             var ordered = rows.slice ();
             if (sort.key) {
                 ordered.sort (compare);
+            }
+            if (options.visible) {
+                ordered = options.visible (ordered);
             }
             if (options.beforeRows) {
                 options.beforeRows (rows);
@@ -303,14 +251,7 @@
                 line.setAttribute ('data-index', row.index);
                 line.setAttribute ('data-key', row.key);
                 line.tabIndex = (position === 0) ? 0 : -1;
-                columns.forEach (function (column) {
-                    var cell = app.element (column.header ? 'th' : 'td', cellClass (column));
-                    if (column.header) {
-                        cell.scope = 'row';
-                    }
-                    column.fill (cell, row);
-                    line.appendChild (cell);
-                });
+                fillLine (line, row);
                 body.appendChild (line);
             });
             parts.heads.forEach (function (entry) {
@@ -330,6 +271,9 @@
             } else {
                 // third press: back to the order the server sent
                 sort = { key: null, direction: 1 };
+            }
+            if (options.onSort) {
+                options.onSort ();
             }
             fillBody ();
         }
@@ -448,6 +392,13 @@
 
         return {
             build: build,
+            update: update,
+            // the same table, drawn again: the rows or the page of them changed
+            refresh: function () {
+                if (parts) {
+                    fillBody ();
+                }
+            },
             // the board was emptied: the next build () starts a new table (the sort order stays)
             clear: function () { parts = null; },
             built: function () { return !!parts; },
@@ -459,134 +410,9 @@
         };
     }
 
-    // ---- accountView ----------------------------------------------------------------
-
-    var ENVIRONMENTS = {
-        live: [ 'LIVE', 'Live account: real funds' ],
-        sandbox: [ 'TESTNET', 'Testnet account: practice funds, nothing here is real' ],
-        demo: [ 'DEMO', 'Demo trading account: simulated funds' ]
-    };
-
-    function setEnvironment (node, value) {
-        var known = (typeof value === 'string' && Object.prototype.hasOwnProperty.call (ENVIRONMENTS, value)) ? ENVIRONMENTS[value] : null;
-        node.hidden = !known;
-        node.className = 'env' + ((value === 'live') ? ' live' : '');
-        node.textContent = known ? known[0] : '';
-        node.title = known ? known[1] : '';
-    }
-
-    function accountView (view) {
-        var readoutHeight = 0;
-        var nodes = {};
-        [ 'heading', 'venue', 'accountwrap', 'account', 'env', 'hero', 'figure', 'context', 'asof', 'refresh', 'board', 'readout', 'note', 'status' ].forEach (function (id) {
-            nodes[id] = document.getElementById (id);
-        });
-        var self = { data: null, rows: [], nodes: nodes };
-        var table;
-        var source;
-
-        function releaseReadout () {
-            readoutHeight = 0;
-            nodes.readout.style.minHeight = '';
-        }
-
-        self.setNote = function (lines) {
-            nodes.note.textContent = lines.join (' · ');
-            nodes.note.hidden = !lines.length;
-        };
-
-        function render () {
-            var data = self.data;
-            if (!data) {
-                return;
-            }
-            var kept = table.place ();
-            var account = text (data.account);
-            nodes.venue.textContent = text (data.exchangeName) || text (data.exchange) || '';
-            nodes.account.textContent = account || '';
-            nodes.account.title = account ? 'Account ' + account : '';
-            setEnvironment (nodes.env, data.environment);
-            nodes.accountwrap.hidden = !account && nodes.env.hidden;
-            view.header ();
-            nodes.refresh.hidden = !app.canCallTools ();
-            nodes.refresh.disabled = source.busy;
-            nodes.readout.hidden = !self.rows.length;
-            releaseReadout ();
-            nodes.board.textContent = '';
-            table.clear ();
-            if (!self.rows.length) {
-                nodes.board.className = 'board';
-                nodes.board.appendChild (app.element ('div', 'empty', view.empty ()));
-            } else {
-                table.build ();
-                table.restore (kept);
-            }
-        }
-
-        table = grid ({
-            board: nodes.board,
-            columns: view.columns,
-            rows: function () { return self.rows; },
-            caption: view.caption,
-            onActive: function (index, row) {
-                nodes.readout.textContent = '';
-                if (row) {
-                    view.readout (nodes.readout, row);
-                } else {
-                    nodes.readout.appendChild (app.element ('span', '', view.hint));
-                }
-                // The readout wraps, and how many lines it takes depends on the row. It only ever
-                // grows (until the data or the width changes): a view that shrank again when the
-                // pointer left would move the page under that pointer.
-                if (nodes.readout.offsetHeight > readoutHeight) {
-                    readoutHeight = nodes.readout.offsetHeight;
-                    nodes.readout.style.minHeight = readoutHeight + 'px';
-                }
-            }
-        });
-
-        source = loader ({
-            name: view.name,
-            tool: view.tool,
-            noun: view.noun,
-            nodes: nodes,
-            usable: function (payload) {
-                return !!payload && payload.view === view.name && Array.isArray (payload[view.list]);
-            },
-            apply: function (payload) {
-                self.data = payload;
-                self.rows = payload[view.list].filter (function (entry) { return entry && typeof entry === 'object'; }).map (view.normalize);
-                source.setStatus ('');
-            },
-            render: render,
-            fallbackArgs: view.fallbackArgs
-        });
-
-        self.start = function () {
-            var lastWidth = document.documentElement.clientWidth;
-            window.addEventListener ('resize', function () {
-                // the height grows with the content: only a new width changes how the readout wraps
-                var width = document.documentElement.clientWidth;
-                if (width !== lastWidth) {
-                    lastWidth = width;
-                    releaseReadout ();
-                    if (table.built ()) {
-                        table.setActive (table.active ());
-                    }
-                }
-            });
-            source.start ();
-        };
-
-        return self;
-    }
-
     window.ccxtTable = {
-        format: { text: text, number: number, time: time, plural: plural, capital: capital, compact: compact, price: price, percent: percent, quantity: quantity, money: money },
         labelled: labelled,
-        uniqueKeys: uniqueKeys,
         loader: loader,
-        grid: grid,
-        accountView: accountView
+        grid: grid
     };
 }) ();

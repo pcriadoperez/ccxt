@@ -328,21 +328,10 @@ test ('table: loader — the payload gate, Refresh with the original arguments, 
     }
 });
 
-test ('table: format helpers never print NaN, undefined or Infinity, and number () drops a negative zero', { 'skip': DOM_SKIP }, async () => {
+test ('bridge formatters never print a negative zero, and labelled () writes text only', { 'skip': DOM_SKIP }, async () => {
     const host = await openView (PAGE, { 'embedded': false });
     try {
-        const format = host.window.ccxtTable.format;
-        const hostile = [ undefined, null, NaN, Infinity, -Infinity, '12', '', {}, [], true, 0, -0, 1e-12, -1e-12, -0.001, 1e21, -1e21, 0.1 + 0.2, 123456789.123456789, Number.MAX_VALUE, Number.MIN_VALUE ];
-        for (const name of [ 'compact', 'price', 'percent', 'quantity', 'money' ]) {
-            for (const value of hostile) {
-                const text = format[name] (value);
-                assert.equal (typeof text, 'string', name + ' (' + String (value) + ')');
-                assert.doesNotMatch (text, /NaN|undefined|Infinity|null/, name + ' (' + String (value) + ') printed ' + text);
-                // a zero with a minus sign, in either spelling of the minus
-                assert.doesNotMatch (text, /^[-−]0(\.0*)?%?$/, name + ' (' + (Object.is (value, -0) ? '-0' : String (value)) + ') printed ' + text);
-            }
-        }
-        // the bridge's own formatters, which the chart and the order book call directly
+        // the bridge's own formatters, which every view calls
         const app = host.window.ccxtApp;
         for (const value of [ -0, -0.001, -1e-12 ]) {
             assert.equal (app.compact (-0), '0');
@@ -353,27 +342,12 @@ test ('table: format helpers never print NaN, undefined or Infinity, and number 
         assert.equal (app.price (-0.004, 2), '0.00');
         assert.equal (app.price (-0.006, 2), '-0.01', 'a value that does not round to zero keeps its sign');
         assert.equal (app.compact (-1234), '-1.23K');
-        assert.equal (format.quantity (-0), '0');
-        assert.equal (format.quantity (0.4125), '0.4125');
-        assert.equal (format.quantity (1250000000), '1.25B');
-        assert.equal (format.money (1234.5), '1,234.50');
-        assert.equal (format.money (undefined), '–');
-        assert.equal (format.percent (-0.001), '0.00%', 'a loss too small to print is not "−0.00%"');
-        assert.equal (format.percent (-12.345), '−12.35%');
-        assert.equal (format.price (1e21), '1.00e21');
-        // number / text / time: the payload is not trusted to have its types
-        assert.deepEqual (plain ([ format.number ('5'), format.number (NaN), format.number (Infinity), format.number (5) ]), [ null, null, null, 5 ]);
-        assert.ok (Object.is (format.number (-0), 0), 'a negative zero becomes zero');
-        assert.deepEqual (plain ([ format.text (''), format.text (7), format.text ('x'), format.text ({}), format.text (null) ]), [ null, '7', 'x', null, null ]);
-        assert.deepEqual (plain ([ format.time (8.64e15), format.time (8.64e15 + 1), format.time ('1') ]), [ 8.64e15, null, null ]);
-        assert.equal (format.plural (1, 'order'), '1 order');
-        assert.equal (format.plural (0, 'order'), '0 orders');
-        assert.equal (format.capital ('limit'), 'Limit');
-        assert.equal (format.capital (undefined), undefined);
-        // a repeated key gets its ordinal; the count starts over with each payload (index 0)
-        const key = host.window.ccxtTable.uniqueKeys ();
-        assert.deepEqual ([ key ('a', 0), key ('b', 1), key ('a', 2), key ('a', 3) ], [ 'a', 'b', 'a#2', 'a#3' ]);
-        assert.deepEqual ([ key ('a', 0), key ('a', 1) ], [ 'a', 'a#2' ]);
+        for (const value of [ undefined, null, NaN, Infinity, -Infinity, '12', {}, true ]) {
+            for (const name of [ 'compact', 'price', 'percent' ]) {
+                const text = app[name] (value);
+                assert.doesNotMatch (text, /NaN|undefined|Infinity|null/, name + ' (' + String (value) + ') printed ' + text);
+            }
+        }
         // labelled: the value is text, whatever it contains
         const parent = host.document.createElement ('div');
         const item = host.window.ccxtTable.labelled (parent, 'Fee', '<img src=x onerror=alert(1)>');
@@ -381,6 +355,8 @@ test ('table: format helpers never print NaN, undefined or Infinity, and number 
         assert.equal (item.textContent, 'Fee <img src=x onerror=alert(1)>');
         assert.ok (parent.querySelector ('img') === null);
         assert.equal (host.window.ccxtTable.labelled (parent, 'Bid', '1', 'dt').tagName, 'DT');
+        // only what the price board uses is exported
+        assert.deepEqual (Object.keys (host.window.ccxtTable).sort (), [ 'grid', 'labelled', 'loader' ]);
     } finally {
         await host.close ();
     }

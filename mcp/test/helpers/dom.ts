@@ -1,7 +1,7 @@
-import { UI_VIEWS, renderView } from '../../ts/ui.js';
+import { defaultViewCatalog, type ViewName } from '../../ts/ui.js';
 
-// A DOM to EXECUTE the browser code in (the views, their shared includes and the two account
-// pages), which the other tests only parse. happy-dom runs the pages' own inline scripts
+// A DOM to EXECUTE the browser code in (the views and their shared includes), which the other
+// tests only parse. happy-dom runs the pages' own inline scripts
 // unmodified; what it does not have is layout (every size is 0) and a canvas, so nothing here
 // can say anything about geometry: the chart and depth plots, column hiding by width and the
 // size reported to the host are covered by the Playwright preview, not by these tests.
@@ -10,8 +10,8 @@ import { UI_VIEWS, renderView } from '../../ts/ui.js';
 // — when such an assertion fails, node:assert prints both values, and printing a DOM node
 // walks the whole window (the test process then dies of memory instead of reporting).
 //
-// happy-dom 20+ needs Node 20. The server itself supports Node 18, where these tests are
-// skipped (DOM_SKIP) rather than failing at import.
+// happy-dom 20+ needs Node 20, the server's own minimum; DOM_SKIP guards a run on an older
+// Node anyway, so the suite reports a skip instead of failing at import.
 export const DOM_SKIP: string | false = (Number (process.versions.node.split ('.')[0]) >= 20) ? false : 'the DOM tests need Node 20+ (happy-dom)';
 
 export interface Page {
@@ -43,26 +43,6 @@ function shim (window: any): void {
             },
         });
     }
-    // happy-dom 21 unchecks the other radios of a group without dropping the selector results
-    // it cached for them, so querySelector ('…:checked') — how the account pages read a choice
-    // — keeps answering the previous one. Unchecking them through their own setter first drops
-    // those results. This covers `radio.checked = true` (what the pages and the tests here
-    // do); a radio .click () takes another path inside happy-dom, so tests set the property.
-    const input = window.HTMLInputElement.prototype;
-    const checked = Object.getOwnPropertyDescriptor (input, 'checked') as PropertyDescriptor;
-    Object.defineProperty (input, 'checked', {
-        ...checked,
-        set (this: any, value: boolean) {
-            if (value && this.type === 'radio' && this.name) {
-                for (const other of this.getRootNode ().querySelectorAll ('input[type="radio"]')) {
-                    if (other !== this && other.name === this.name && other.checked) {
-                        checked.set?.call (other, false);
-                    }
-                }
-            }
-            checked.set?.call (this, value);
-        },
-    });
 }
 
 export async function openPage (html: string, options: PageOptions = {}): Promise<Page> {
@@ -178,9 +158,9 @@ export function plain<T> (value: T): T {
     return JSON.parse (JSON.stringify (value));
 }
 
-// one of the six MCP Apps views, exactly as resources/read serves it
+// one of the three MCP Apps views, exactly as resources/read serves it
 export function viewHtml (name: string): string {
-    return renderView (UI_VIEWS[name]);
+    return defaultViewCatalog ()[name as ViewName].html;
 }
 
 // a view with a host that has answered the handshake and delivered one tool result

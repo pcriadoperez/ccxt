@@ -1,74 +1,72 @@
 import assert from 'node:assert/strict';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { createServer } from '../../ts/factory.js';
-import { AccountExchange, FakeExchange, fakeCcxtModule, fakePoolsDeps, makeConfig } from './fake-ccxt.js';
-import { tempDirectory } from './platform.js';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { Client, InMemoryTransport as ClientInMemoryTransport } from '@modelcontextprotocol/client';
+import { InMemoryTransport as ServerInMemoryTransport } from '@modelcontextprotocol/server';
+import { serveStdio } from '@modelcontextprotocol/server/stdio';
+import { createSharedState, buildServer, type SharedState, type BuildServerOptions } from '../../ts/factory.js';
+import { defaultViewCatalog, type ViewCatalog } from '../../ts/ui.js';
+import { FakeExchange, fakeCcxtModule, fakePoolsDeps, makeConfig } from './fake-ccxt.js';
 
-// The harness of the MCP Apps tests (test/integration/ui.*.test.ts for the market views,
-// ui-account.*.test.ts for the account views): a real client <-> server pair on the fake ccxt,
-// with or without the MCP Apps capability, and the CCXT_MCP_UI override.
+// The harness of the MCP Apps tests (test/integration/ui.*.test.ts): a real client <-> server
+// pair on the fake ccxt, with or without the MCP Apps capability, in either protocol era.
 
 export const UI_MIME = 'text/html;profile=mcp-app';
 export const UI_EXTENSION = 'io.modelcontextprotocol/ui';
 export const UI_CAPABILITIES = { 'extensions': { [UI_EXTENSION]: { 'mimeTypes': [ UI_MIME ] } } };
-export const UI_TOOLS: Record<string, string> = {
-    'show_chart': 'ui://ccxt/chart.html',
-    'show_orderbook': 'ui://ccxt/orderbook.html',
-    'show_tickers': 'ui://ccxt/tickers.html',
+export const UI_TOOLS: Record<string, 'chart' | 'orderbook' | 'tickers' | 'table'> = {
+    'show_chart': 'chart',
+    'show_orderbook': 'orderbook',
+    'show_tickers': 'tickers',
+    'show_table': 'table',
 };
-// the read-tier account views (their behaviour is covered in ui-account.*.test.ts)
-export const ACCOUNT_UI_TOOLS: Record<string, string> = {
-    'show_balance': 'ui://ccxt/balance.html',
-    'show_orders': 'ui://ccxt/orders.html',
-    'show_positions': 'ui://ccxt/positions.html',
-};
-export const ALL_UI_TOOLS: Record<string, string> = { ...UI_TOOLS, ...ACCOUNT_UI_TOOLS };
+// the current (content-hashed) URI each tool must advertise
+export const uiUri = (tool: string): string => defaultViewCatalog ()[UI_TOOLS[tool]].uri;
 export const UI_META_KEYS = [ 'ui', 'ui/resourceUri', 'openai/outputTemplate' ];
 export const T0 = 1700000000000;
 export const HOUR = 3600000;
 
-interface PairOptions {
-    accounts: any;
-    settings: Record<string, any>;
-    poolsDeps: any;
-    capabilities: any; // client capabilities — undefined for a host without MCP Apps support
-    name: string;
-}
-
-async function pair (options: PairOptions): Promise<Client> {
-    const { server } = createServer ({
-        'config': makeConfig (options.accounts, options.settings),
-        'ccxtModule': fakeCcxtModule,
-        'poolsDeps': options.poolsDeps,
-        'version': 'test',
-        'journalDir': tempDirectory ('ccxt-mcp-' + options.name.replace (/-test$/, '') + '-'),
-    });
-    const [ clientTransport, serverTransport ] = InMemoryTransport.createLinkedPair ();
-    const client = (options.capabilities === undefined)
-        ? new Client ({ 'name': options.name, 'version': '0.0.1' })
-        : new Client ({ 'name': options.name, 'version': '0.0.1' }, { 'capabilities': options.capabilities });
-    await Promise.all ([ client.connect (clientTransport), server.connect (serverTransport) ]);
-    return client;
-}
-
-// ---- the market views (show_chart, show_orderbook, show_tickers)
-
 export interface ConnectOptions {
-    accounts?: any;
     capabilities?: any; // client capabilities — omit for a host without MCP Apps support
     exchangeClass?: any; // a FakeExchange subclass with test-specific market data
+    era?: 'legacy' | 'modern'; // legacy: the 2025 initialize handshake; modern: 2026-07-28 over the stdio entry
+    server?: BuildServerOptions; // e.g. { ui: { mode: 'off' } } or { hosted: true }
+    views?: ViewCatalog;
+    settings?: Record<string, any>;
+}
+
+export function uiSharedState (options: ConnectOptions = {}): SharedState {
+    const exchangeClass = options.exchangeClass;
+    return createSharedState ({
+        'config': makeConfig ({}, options.settings ?? {}),
+        'ccxtModule': fakeCcxtModule,
+        'poolsDeps': (exchangeClass === undefined) ? fakePoolsDeps : { ...fakePoolsDeps, 'exchangeClass': () => exchangeClass },
+        'version': 'test',
+        'journalDir': fs.mkdtempSync (path.join (os.tmpdir (), 'ccxt-mcp-ui-')),
+        'views': options.views,
+    });
 }
 
 export async function connect (options: ConnectOptions = {}): Promise<Client> {
-    const exchangeClass = options.exchangeClass;
-    return pair ({
-        'accounts': options.accounts ?? {},
-        'settings': {},
-        'poolsDeps': (exchangeClass === undefined) ? fakePoolsDeps : { ...fakePoolsDeps, 'exchangeClass': () => exchangeClass },
-        'capabilities': options.capabilities,
-        'name': 'ui-test',
-    });
+    const shared = uiSharedState (options);
+    const clientOptions: any = { 'versionNegotiation': { 'mode': (options.era === 'modern') ? 'auto' : 'legacy' } };
+    if (options.capabilities !== undefined) {
+        clientOptions.capabilities = options.capabilities;
+    }
+    const client = new Client ({ 'name': 'ui-test', 'version': '0.0.1' }, clientOptions);
+    if (options.era === 'modern') {
+        // the SDK's stdio entry over an in-memory pipe, exactly as server.ts serves it
+        const [ clientTransport, serverTransport ] = ServerInMemoryTransport.createLinkedPair ();
+        serveStdio ((request) => buildServer (shared, { ...options.server, 'era': request.era }).server, { 'transport': serverTransport });
+        await client.connect (clientTransport);
+        assert.equal (client.getNegotiatedProtocolVersion (), '2026-07-28');
+        return client;
+    }
+    const { server } = buildServer (shared, options.server);
+    const [ clientTransport, serverTransport ] = ClientInMemoryTransport.createLinkedPair ();
+    await Promise.all ([ client.connect (clientTransport), server.connect (serverTransport) ]);
+    return client;
 }
 
 // a host that advertises the MCP Apps extension — the only kind that receives view payloads
@@ -99,53 +97,7 @@ export class ContractExchange extends FakeExchange {
     }
 }
 
-// ---- the account views (show_balance, show_orders, show_positions, the chart's order overlay)
-
-// all credentials here are obvious fakes; nothing leaves the process
-export const ACCOUNTS = {
-    'main': { 'apiKey': 'FAKEKEY123456', 'secret': 'FAKESECRET123456' },
-    'paper': { 'apiKey': 'FAKEKEY654321', 'secret': 'FAKESECRET654321', 'sandbox': true },
-    'demo': { 'apiKey': 'FAKEKEY112233', 'secret': 'FAKESECRET112233', 'demo': true },
-};
-
-export interface AccountConnectOptions {
-    accounts?: any;
-    ui?: boolean; // false: a host that did not advertise MCP Apps
-    exchangeClass?: any;
-    settings?: Record<string, any>;
-}
-
-export async function connectAccount (options: AccountConnectOptions = {}): Promise<Client> {
-    AccountExchange.calls = [];
-    const exchangeClass = options.exchangeClass ?? AccountExchange;
-    return pair ({
-        'accounts': options.accounts ?? ACCOUNTS,
-        'settings': options.settings ?? {},
-        'poolsDeps': { ...fakePoolsDeps, 'exchangeClass': () => exchangeClass },
-        'capabilities': (options.ui === false) ? undefined : UI_CAPABILITIES,
-        'name': 'ui-account-test',
-    });
-}
-
-export const callsTo = (method: string) => AccountExchange.calls.filter ((call) => call[0] === method);
-
-// no raw exchange payload anywhere in a result — not in the text, not in the view
-export function assertNoInfo (result: any, label: string): void {
-    const serialized = JSON.stringify (result);
-    assert.ok (!serialized.includes ('"info"'), label + ' must not carry an info key');
-    assert.ok (!serialized.includes ('-payload'), label + ' must not carry a raw exchange payload');
-}
-
-export const ACCOUNT_CALLS: [ string, any, string ][] = [
-    [ 'show_balance', { 'account': 'main' }, 'get_balance' ],
-    [ 'show_orders', { 'account': 'main' }, 'get_orders' ],
-    [ 'show_positions', { 'account': 'main' }, 'get_positions' ],
-];
-
-// ---- both
-
-// CCXT_MCP_UI is read both when the tools are registered and on every call, so the whole
-// client lifetime runs inside the override
+// CCXT_MCP_UI is read when a server is built, so the whole client lifetime runs inside the override
 export async function withUiMode (mode: string | undefined, fn: () => Promise<void>): Promise<void> {
     const saved = process.env['CCXT_MCP_UI'];
     if (mode === undefined) {
@@ -167,10 +119,22 @@ export async function withUiMode (mode: string | undefined, fn: () => Promise<vo
 // the suites assert the default mode unless a test overrides it
 delete process.env['CCXT_MCP_UI'];
 
-// the raw tool result, its parsed text envelope and (when one was attached) the view payload
-export async function callRaw (client: Client, name: string, args: any): Promise<{ result: any, envelope: any, view: any }> {
+// the raw tool result, its parsed text envelope and the structuredContent
+export async function callRaw (client: Client, name: string, args: any): Promise<{ result: any, envelope: any, structured: any }> {
     const result: any = await client.callTool ({ name, 'arguments': args });
     assert.equal (result.content.length, 1, name + ' returns exactly one content item');
     assert.equal (result.content[0].type, 'text');
-    return { result, 'envelope': JSON.parse (result.content[0].text), 'view': result.structuredContent };
+    return { result, 'envelope': JSON.parse (result.content[0].text), 'structured': result.structuredContent };
+}
+
+// the dataset keys each view needs to draw — present only when meta.ui is displayed/attached
+export const DATASET_KEYS: Record<string, string[]> = {
+    'show_chart': [ 'candles', 'timeframes' ],
+    'show_orderbook': [ 'bids', 'asks' ],
+    'show_tickers': [ 'tickers' ],
+    'show_table': [ 'columns', 'rows' ],
+};
+
+export function hasDataset (tool: string, structured: any): boolean {
+    return DATASET_KEYS[tool].every ((key) => structured !== undefined && structured[key] !== undefined);
 }

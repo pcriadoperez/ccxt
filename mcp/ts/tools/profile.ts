@@ -1,57 +1,36 @@
-import { z } from 'zod';
-import type { McpServer, RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { TOOL_ACCESS, accessClassOf, type ToolProfile } from './access.js';
 import { paramsParam, paramsParamNoPointer } from './common.js';
 
 // A host injects every listed tool definition into the model's context, and at least one
 // caps the total: ChatGPT desktop (Codex inside it, client "Codex Desktop" 26.1120) registered
-// all 41 tools of this server and handed the model the first 27 in ALPHABETICAL order plus
-// the one tiny no-argument tool of the tail — everything from set_leverage on was dropped,
-// which is setup_account and every show_* view. Measured against the definitions of that
-// build, the cut puts the cap between 32,703 and 33,031 characters of name + description +
-// input-schema JSON (37,730 - 38,275 counting the whole tools/list entry). One observation,
-// so the unit the host really counts in is unknown.
+// every tool of this server and handed the model the first ones in ALPHABETICAL order —
+// everything from set_leverage on was dropped, the show_* views among them. Measured
+// against the definitions of that build, the cut put the cap between 32,703 and 33,031
+// characters of name + description + input-schema JSON. One observation, so the unit the
+// host really counts in is unknown.
 //
 // The "core" profile is the answer: the tools a conversation cannot do without, sized to
-// stay at least 30% under the lower bound (test/schema/tools.test.ts pins that, so a verbose
-// description fails CI instead of silently pushing a tool out of a host's window).
+// stay well under that bound (test/schema/profile.test.ts pins it, so a verbose description
+// fails CI instead of silently pushing a tool out of a host's window).
 //
 // What is in it, and why the rest is not:
-// - the account setup tools and all six views: they are the product, and they sort last;
+// - the three views: they sort last, so they are the first to be cut;
 // - the six market tools every other call depends on (ids, symbols, prices, books, candles);
 // - the account reads and the two order tools a first trade needs (place + cancel);
 // - get_safety_status (it also reports this profile) and ONE escape hatch, call_read_method,
 //   so no read becomes impossible: get_trades, get_my_trades, funding, ledger, events, ...
-// Left out because they did not fit under the budget: describe_method (969 chars),
-// edit_order (cancel + create does it), get_my_trades and get_trades (call_read_method),
-// search_events, the watch_* streams, the order router, leverage/margin, the funds tier and
-// the raw implicit endpoints. An explicit list can add any of them: "core,describe_method".
+// An explicit list can add any other tool: "core,describe_method".
+// show_table (the generic table view) is not core either: its definition and output schema
+// would take core past the budget, and call_read_method already reaches the same reads.
+// live_update (the views' app-only refresh tool) is not core: its definition alone would push
+// core past the budget below. Under "core" the views stay static (they detect the missing
+// tool); "core,live_update" turns live views on.
 export const CORE_TOOLS: readonly string[] = [
-    'setup_account', 'manage_accounts',
-    'show_chart', 'show_orderbook', 'show_tickers', 'show_balance', 'show_orders', 'show_positions',
+    'show_chart', 'show_orderbook', 'show_tickers',
     'list_exchanges', 'describe_exchange', 'search_markets', 'get_tickers', 'get_orderbook', 'get_ohlcv',
     'get_safety_status', 'call_read_method',
     'list_accounts', 'get_balance', 'get_orders', 'get_positions',
     'create_order', 'cancel_order',
-];
-
-// Every tool name a register function of this server offers, in any tier. The server
-// instructions are written before a single tool is registered (see ../factory.ts), so the
-// profile cannot ask the registrations which of the names in an explicit list are real —
-// and a typo ("core,bogus_tool") must not be announced to the model as a tool that exists.
-// test/schema/tools.test.ts fails when this list and the registered tools drift apart.
-export const REGISTRABLE_TOOLS: readonly string[] = [
-    'list_exchanges', 'describe_exchange', 'describe_method', 'search_markets',
-    'get_tickers', 'get_orderbook', 'get_ohlcv', 'get_trades', 'search_events',
-    'call_read_method', 'call_implicit_get', 'get_safety_status',
-    'show_chart', 'show_orderbook', 'show_tickers',
-    'watch_subscribe', 'watch_read', 'watch_unsubscribe', 'watch_list',
-    'fetch_route', 'execute_route',
-    'setup_account', 'manage_accounts',
-    'list_accounts', 'get_balance', 'get_orders', 'get_my_trades', 'get_positions',
-    'show_balance', 'show_orders', 'show_positions',
-    'create_order', 'edit_order', 'cancel_order', 'cancel_all_orders', 'set_leverage', 'set_margin_mode', 'call_write_method',
-    'withdraw', 'transfer', 'get_deposit_address',
-    'call_implicit_write',
 ];
 
 // Never hidden: it is where the model learns which profile is active, which tools it hides
@@ -61,18 +40,20 @@ export const ALWAYS_LISTED_TOOLS: readonly string[] = [ 'get_safety_status' ];
 export const TOOLS_ENV = 'CCXT_MCP_TOOLS';
 const UNHIDE_HINT = 'to list every tool the user sets ' + TOOLS_ENV + '=all in the MCP server\'s environment (or "tools": "all" under "settings" in the ccxt-mcp config file) and restarts the server; an explicit list also works, e.g. "core,describe_method"';
 
-export class ToolProfile {
-    // 'all', 'core', or 'custom' for an explicit list
-    name: string;
-    // undefined = no filter
-    private allowed: Set<string> | undefined;
-    // the names an explicit list asked for by name (never the ones "core" expanded to)
-    private requested: string[];
-    // every name a register function has offered, listed or not
-    private known: Set<string> = new Set ();
-    // true while registerAllTools walks a tier that hideDisabledTools keeps off the list:
-    // its names are learnt (so they are not mistaken for typos) but nothing is registered
-    learnOnly = false;
+// every tool name this server can register, in any tier: the access table is the one list
+// (a test fails when it and the registered tools drift apart)
+export function registrableTools (): string[] {
+    return Object.keys (TOOL_ACCESS).sort ();
+}
+
+// The profile chosen by CCXT_MCP_TOOLS / settings.tools on the local server: "all" (no
+// filter), "core" or an explicit comma-separated list (which may include "core"). It filters
+// by name; the hosted server's curated profile filters by access class instead, through the
+// same ToolProfile interface.
+export class NamedToolProfile implements ToolProfile {
+    name: 'all' | 'core' | 'custom';
+    private allowed: Set<string> | undefined; // undefined = no filter
+    private requested: string[]; // the names an explicit list asked for by name
 
     constructor (value: string | undefined) {
         const tokens = (value ?? '').split (',').map ((token) => token.trim ()).filter ((token) => token.length > 0);
@@ -84,45 +65,60 @@ export class ToolProfile {
             return;
         }
         this.name = (tokens.length === 1 && keywords[0] === 'core') ? 'core' : 'custom';
-        this.allowed = new Set (ALWAYS_LISTED_TOOLS);
+        const allowed = new Set (ALWAYS_LISTED_TOOLS);
         tokens.forEach ((token, index) => {
             if (keywords[index] === 'core') {
-                CORE_TOOLS.forEach ((name) => this.allowed!.add (name));
+                CORE_TOOLS.forEach ((name) => allowed.add (name));
             } else {
-                this.allowed!.add (token);
+                allowed.add (token);
                 this.requested.push (token);
             }
         });
+        this.allowed = allowed;
     }
 
     filters (): boolean {
         return this.allowed !== undefined;
     }
 
-    allows (name: string): boolean {
-        return this.allowed === undefined || this.allowed.has (name);
+    allows (tool: string): boolean {
+        return this.allowed === undefined || this.allowed.has (tool);
     }
 
-    // the names this profile can list, for the server instructions (which are written before
-    // any tool is registered) — undefined when it lists everything. Only real tool names:
-    // an unknown one in an explicit list is reported by get_safety_status (unknownNames),
-    // it is not something the session has.
+    // describe_method is the pointer every "params" description ends with; where the profile
+    // hides it the pointer would send the model to a tool that does not exist
+    adjust (_tool: string, config: any): any {
+        const shape = config?.inputSchema?.shape;
+        if (this.allows ('describe_method') || shape === undefined || shape['params'] !== paramsParam) {
+            return config;
+        }
+        return { ...config, 'inputSchema': config.inputSchema.extend ({ 'params': paramsParamNoPointer }) };
+    }
+
+    // the real tool names this profile lists, for the server instructions — undefined when it
+    // lists everything. An unknown name in an explicit list is not something the session has
     allowedNames (): string[] | undefined {
-        return (this.allowed === undefined) ? undefined : REGISTRABLE_TOOLS.filter ((name) => this.allowed!.has (name)).sort ();
+        return (this.allowed === undefined) ? undefined : registrableTools ().filter ((name) => this.allowed!.has (name));
     }
 
-    learn (name: string): void {
-        this.known.add (name);
-    }
-
+    // hidden by the profile, whatever the tiers (hideDisabledTools hides tiers separately)
     hiddenTools (): string[] {
-        return [ ...this.known ].filter ((name) => !this.allows (name)).sort ();
+        return registrableTools ().filter ((name) => !this.allows (name));
     }
 
-    // names of an explicit list that no register function offers. Only meaningful once every
-    // tier has been walked (registerAllTools does that even for the tiers it does not list).
+    // names of an explicit list that are no tool of this server (a typo, or a tool removed)
     unknownNames (): string[] {
-        return this.requested.filter ((name) => !this.known.has (name));
+        return this.requested.filter ((name) => accessClassOf (name) === undefined);
+    }
+
+    // a typo in an explicit list must not crash the server or pass silently: it is a config
+    // problem like any other, reported by get_safety_status
+    problems (): string[] {
+        const unknown = this.unknownNames ();
+        if (unknown.length === 0) {
+            return [];
+        }
+        return [ 'tool profile (' + TOOLS_ENV + ' / settings.tools): ignored unknown tool name(s) ' + unknown.map ((name) => JSON.stringify (name)).join (', ') + ' — use "all", "core" or names from the tool list' ];
     }
 
     status (): Record<string, any> {
@@ -138,103 +134,23 @@ export class ToolProfile {
     }
 }
 
-const WRAPPED = Symbol ('ccxt-mcp.toolProfile');
-
-// What a caller gets back for a tool the profile keeps off the list. Same shape as the SDK's
-// RegisteredTool so code holding the handle keeps working, but it is attached to nothing:
-// enable () and update ({ enabled: true }) must not be a way around the profile, so they
-// change this object only and the server never hears of the tool.
-function inertTool (config: any, handler: any): RegisteredTool {
-    const asObject = (schema: any): any => {
-        if (schema === undefined) {
-            return undefined;
-        }
-        return (schema instanceof z.ZodType) ? schema : z.object (schema);
-    };
-    const tool: any = {
-        'title': config.title,
-        'description': config.description,
-        'inputSchema': asObject (config.inputSchema),
-        'outputSchema': asObject (config.outputSchema),
-        'annotations': config.annotations,
-        'execution': { 'taskSupport': 'forbidden' },
-        '_meta': config._meta,
-        handler,
-        'enabled': false,
-        'enable': () => undefined,
-        'disable': () => undefined,
-        'remove': () => undefined,
-        'update': (updates: any) => {
-            if (updates.title !== undefined) {
-                tool.title = updates.title;
-            }
-            if (updates.description !== undefined) {
-                tool.description = updates.description;
-            }
-            if (updates.paramsSchema !== undefined) {
-                tool.inputSchema = asObject (updates.paramsSchema);
-            }
-            if (updates.outputSchema !== undefined) {
-                tool.outputSchema = asObject (updates.outputSchema);
-            }
-            if (updates.callback !== undefined) {
-                tool.handler = updates.callback;
-            }
-            if (updates.annotations !== undefined) {
-                tool.annotations = updates.annotations;
-            }
-            if (updates._meta !== undefined) {
-                tool._meta = updates._meta;
-            }
-        },
-    };
-    return tool as RegisteredTool;
-}
-
-// The one choke point: every tool of this server is registered through server.registerTool,
-// so replacing that method on the instance filters startup registration AND whatever is
-// registered later (the setup form lists a tier while the server runs — ./setup.ts). A
-// hidden tool is never handed to the SDK: it is absent from tools/list and calling it is
-// "tool not found", exactly like a tier that hideDisabledTools leaves out.
-export function applyToolProfile (server: McpServer, profile: ToolProfile): void {
-    if ((server as any)[WRAPPED] !== undefined) {
-        return;
-    }
-    (server as any)[WRAPPED] = profile;
-    const register = server.registerTool.bind (server) as (name: string, config: any, handler: any) => RegisteredTool;
-    // describe_method is the pointer every "params" description ends with; where the profile
-    // hides it the pointer would send the model to a tool that does not exist
-    const dropPointer = !profile.allows ('describe_method');
-    (server as any).registerTool = (name: string, config: any, handler: any): RegisteredTool => {
-        profile.learn (name);
-        if (profile.learnOnly || !profile.allows (name)) {
-            return inertTool (config, handler);
-        }
-        if (dropPointer && config.inputSchema !== undefined && config.inputSchema['params'] === paramsParam) {
-            config = { ...config, 'inputSchema': { ...config.inputSchema, 'params': paramsParamNoPointer } };
-        }
-        return register (name, config, handler);
-    };
-}
-
 // Bullets of SERVER_INSTRUCTIONS that introduce one family of tools, by how they start. When
 // the profile hides the tool the bullet is about, the bullet goes: instructions must not
-// promise a tool the session does not have. (test/schema/tools.test.ts checks that every
+// promise a tool the session does not have. (test/schema/profile.test.ts checks that every
 // prefix still matches exactly one bullet, so rewording one cannot silently disable this.)
 export const INSTRUCTION_BULLETS: readonly (readonly [ string, string ])[] = [
     [ '- To SHOW data to the user', 'show_chart' ],
     [ '- To find the best price or execution route', 'fetch_route' ],
     [ '- The long tail of read methods', 'call_read_method' ],
     [ '- For LIVE data over WebSocket', 'watch_subscribe' ],
-    [ '- To connect an exchange account', 'setup_account' ],
 ];
 
 // Under "all" the server cannot know whether the host passed every definition on to the
-// model. Where it did not, the model reads about setup_account and finds no such tool — this
+// model. Where it did not, the model reads about show_chart and finds no such tool — this
 // is the one line that lets it tell the user what to change.
-const TRUNCATED_LIST_BULLET = '- If a tool named here is missing from your tool list, the host cut the list for size (some cap the total size of tool definitions and drop the alphabetically last ones — setup_account and the show_* views among them). Tell the user to set ' + TOOLS_ENV + '=core in this MCP server\'s environment and restart it: that profile lists the essential tools within the cap.';
+const TRUNCATED_LIST_BULLET = '- If a tool named here is missing from your tool list, the host cut the list for size (some cap the total size of tool definitions and drop the alphabetically last ones — the show_* views among them). Tell the user to set ' + TOOLS_ENV + '=core in this MCP server\'s environment and restart it: that profile lists the essential tools within the cap.';
 
-export function profileInstructions (instructions: string, profile: ToolProfile): string {
+export function profileInstructions (instructions: string, profile: NamedToolProfile): string {
     const allowed = profile.allowedNames ();
     if (allowed === undefined) {
         return instructions + '\n' + TRUNCATED_LIST_BULLET;
