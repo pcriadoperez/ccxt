@@ -72,7 +72,7 @@
                         "change": -1055.3,
                         "percentage": -1.633593860052415,
                         "average": 64072.2,
-                        "baseVolume": 6371988.2,
+                        "baseVolume": 6371.9882,
                         "quoteVolume": null,
                         "indexPrice": null,
                         "markPrice": null,
@@ -92,6 +92,278 @@
                             "volCurrency24h": "6371.9882"
                         }
                     }
+                ]
+            }
+        ],
+        "watchPositions": [
+            {
+                "description": "watchPositions with a symbol",
+                "input": [
+                    [
+                        "LTC/USDT:USDT"
+                    ]
+                ],
+                "url": "wss://openapi.blofin.com/ws/private",
+                "messages": [
+                    {
+                        "event": "login",
+                        "code": "0",
+                        "msg": ""
+                    },
+                    {
+                        "event": "subscribe",
+                        "arg": {
+                            "channel": "positions"
+                        }
+                    },
+                    {
+                        "arg": {
+                            "channel": "positions"
+                        },
+                        "data": [
+                            {
+                                "instType": "SWAP",
+                                "instId": "LTC-USDT",
+                                "marginMode": "cross",
+                                "positionId": "6000000342619",
+                                "positionSide": "net",
+                                "positions": "0.01",
+                                "availablePositions": "0.01",
+                                "averagePrice": "43.91",
+                                "unrealizedPnl": "-0.0000288235288889",
+                                "unrealizedPnlRatio": "-0.000196926865558414",
+                                "leverage": "3",
+                                "liquidationPrice": "",
+                                "breakEvenPrice": "43.97",
+                                "markPrice": "43.9",
+                                "initialMargin": "0.1463570588237037",
+                                "margin": "",
+                                "marginRatio": "3193.829428394879272043",
+                                "maintenanceMargin": "0.00285396264706222215",
+                                "adl": "1",
+                                "createTime": "1795014611393",
+                                "updateTime": "1795014611393"
+                            }
+                        ]
+                    }
+                ],
+                "sentMessages": [
+                    {
+                        "op": "login",
+                        "args": [
+                            {
+                                "apiKey": "key",
+                                "passphrase": "password",
+                                "timestamp": "TS",
+                                "nonce": "NONCE",
+                                "sign": "SIGNATURE"
+                            }
+                        ]
+                    },
+                    {
+                        "op": "subscribe",
+                        "args": [
+                            {
+                                "channel": "positions"
+                            }
+                        ]
+                    }
+                ],
+                "sentSkipKeys": [
+                    "timestamp",
+                    "sign",
+                    "nonce"
+                ],
+                "parsedResponses": [
+                    [
+                        {
+                            "info": {
+                                "instType": "SWAP",
+                                "instId": "LTC-USDT",
+                                "marginMode": "cross",
+                                "positionId": "6000000342619",
+                                "positionSide": "net",
+                                "positions": "0.01",
+                                "availablePositions": "0.01",
+                                "averagePrice": "43.91",
+                                "unrealizedPnl": "-0.0000288235288889",
+                                "unrealizedPnlRatio": "-0.000196926865558414",
+                                "leverage": "3",
+                                "liquidationPrice": "",
+                                "breakEvenPrice": "43.97",
+                                "markPrice": "43.9",
+                                "initialMargin": "0.1463570588237037",
+                                "margin": "",
+                                "marginRatio": "3193.829428394879272043",
+                                "maintenanceMargin": "0.00285396264706222215",
+                                "adl": "1",
+                                "createTime": "1795014611393",
+                                "updateTime": "1795014611393"
+                            },
+                            "id": null,
+                            "symbol": "LTC/USDT:USDT",
+                            "notional": 0.439,
+                            "marginMode": "cross",
+                            "liquidationPrice": null,
+                            "entryPrice": 43.91,
+                            "exitPrice": null,
+                            "unrealizedPnl": -0.0000288235288889,
+                            "realizedPnl": null,
+                            "percentage": -0.0196926865558414,
+                            "contracts": 0.01,
+                            "contractSize": 1,
+                            "markPrice": 43.9,
+                            "lastPrice": null,
+                            "side": "long",
+                            "hedged": false,
+                            "timestamp": 1795014611393,
+                            "datetime": "2026-11-18T15:10:11.393Z",
+                            "lastUpdateTimestamp": null,
+                            "maintenanceMargin": 0.002853962647062222,
+                            "maintenanceMarginPercentage": 0.0065,
+                            "positionMargin": null,
+                            "collateral": 0.1463282352948148,
+                            "initialMargin": 0.1463570588237037,
+                            "initialMarginPercentage": 0.3333,
+                            "leverage": 3,
+                            "marginRatio": 0.0195,
+                            "stopLossPrice": null,
+                            "takeProfitPrice": null
+                        }
+                    ]
+                ]
+            },
+            {
+                "description": "watchPositions without symbols",
+                "input": [],
+                "url": "wss://openapi.blofin.com/ws/private",
+                "messages": [
+                    {
+                        "event": "login",
+                        "code": "0",
+                        "msg": ""
+                    },
+                    {
+                        "event": "subscribe",
+                        "arg": {
+                            "channel": "positions"
+                        }
+                    },
+                    {
+                        "arg": {
+                            "channel": "positions"
+                        },
+                        "data": [
+                            {
+                                "instType": "SWAP",
+                                "instId": "LTC-USDT",
+                                "marginMode": "cross",
+                                "positionId": "6000000340187",
+                                "positionSide": "net",
+                                "positions": "0.01",
+                                "availablePositions": "0.01",
+                                "averagePrice": "44.67",
+                                "unrealizedPnl": "-0.00024143788777776",
+                                "unrealizedPnlRatio": "-0.00162147674800376",
+                                "leverage": "3",
+                                "liquidationPrice": "",
+                                "breakEvenPrice": "44.73",
+                                "markPrice": "44.64",
+                                "initialMargin": "0.14881952070407408",
+                                "margin": "",
+                                "marginRatio": "3141.47039445629605905",
+                                "maintenanceMargin": "0.00290198065372944456",
+                                "adl": "1",
+                                "createTime": "1794993466591",
+                                "updateTime": "1794993466591"
+                            }
+                        ]
+                    }
+                ],
+                "sentMessages": [
+                    {
+                        "op": "login",
+                        "args": [
+                            {
+                                "apiKey": "key",
+                                "passphrase": "password",
+                                "timestamp": "TS",
+                                "nonce": "NONCE",
+                                "sign": "SIGNATURE"
+                            }
+                        ]
+                    },
+                    {
+                        "op": "subscribe",
+                        "args": [
+                            {
+                                "channel": "positions"
+                            }
+                        ]
+                    }
+                ],
+                "sentSkipKeys": [
+                    "timestamp",
+                    "sign",
+                    "nonce"
+                ],
+                "parsedResponses": [
+                    [
+                        {
+                            "info": {
+                                "instType": "SWAP",
+                                "instId": "LTC-USDT",
+                                "marginMode": "cross",
+                                "positionId": "6000000340187",
+                                "positionSide": "net",
+                                "positions": "0.01",
+                                "availablePositions": "0.01",
+                                "averagePrice": "44.67",
+                                "unrealizedPnl": "-0.00024143788777776",
+                                "unrealizedPnlRatio": "-0.00162147674800376",
+                                "leverage": "3",
+                                "liquidationPrice": "",
+                                "breakEvenPrice": "44.73",
+                                "markPrice": "44.64",
+                                "initialMargin": "0.14881952070407408",
+                                "margin": "",
+                                "marginRatio": "3141.47039445629605905",
+                                "maintenanceMargin": "0.00290198065372944456",
+                                "adl": "1",
+                                "createTime": "1794993466591",
+                                "updateTime": "1794993466591"
+                            },
+                            "id": null,
+                            "symbol": "LTC/USDT:USDT",
+                            "notional": 0.4464,
+                            "marginMode": "cross",
+                            "liquidationPrice": null,
+                            "entryPrice": 44.67,
+                            "exitPrice": null,
+                            "unrealizedPnl": -0.00024143788777776,
+                            "realizedPnl": null,
+                            "percentage": -0.162147674800376,
+                            "contracts": 0.01,
+                            "contractSize": 1,
+                            "markPrice": 44.64,
+                            "lastPrice": null,
+                            "side": "long",
+                            "hedged": false,
+                            "timestamp": 1794993466591,
+                            "datetime": "2026-11-18T09:17:46.591Z",
+                            "lastUpdateTimestamp": null,
+                            "maintenanceMargin": 0.0029019806537294445,
+                            "maintenanceMarginPercentage": 0.0065,
+                            "positionMargin": null,
+                            "collateral": 0.1485780828162963,
+                            "initialMargin": 0.1488195207040741,
+                            "initialMarginPercentage": 0.3333,
+                            "leverage": 3,
+                            "marginRatio": 0.0195,
+                            "stopLossPrice": null,
+                            "takeProfitPrice": null
+                        }
+                    ]
                 ]
             }
         ],
@@ -279,7 +551,6 @@
         "unWatchTrades": [
             {
                 "description": "swap trades unsubscribe acknowledged for the symbol; frame shape from a live public channel unsubscribe",
-                "disabledCS": "the c# base leaves the unsubscribe future unresolved - cs/ccxt/base/Exchange.BaseMethods.cs cleanUnsubscription ends with a commented-out `// client.resolve(true, unsubHash);` while ts/src/base/Exchange.ts resolves, so every unWatch* fixture hangs in c# only - pre-existing on master, see lighter.json",
                 "input": [
                     "BTC/USDT:USDT"
                 ],
@@ -310,7 +581,6 @@
         "unWatchTradesForSymbols": [
             {
                 "description": "swap trades unsubscribe for two symbols in one request, blofin acknowledges each topic separately",
-                "disabledCS": "the c# base leaves the unsubscribe future unresolved - cs/ccxt/base/Exchange.BaseMethods.cs cleanUnsubscription ends with a commented-out `// client.resolve(true, unsubHash);` while ts/src/base/Exchange.ts resolves, so every unWatch* fixture hangs in c# only - pre-existing on master, see lighter.json",
                 "input": [
                     [
                         "BTC/USDT:USDT",
@@ -355,7 +625,6 @@
         "unWatchOHLCV": [
             {
                 "description": "swap ohlcv 1h unsubscribe, the channel carries blofin's interval name (candle1H)",
-                "disabledCS": "the c# base leaves the unsubscribe future unresolved - cs/ccxt/base/Exchange.BaseMethods.cs cleanUnsubscription ends with a commented-out `// client.resolve(true, unsubHash);` while ts/src/base/Exchange.ts resolves, so every unWatch* fixture hangs in c# only - pre-existing on master, see lighter.json",
                 "input": [
                     "BTC/USDT:USDT",
                     "1h"
@@ -387,7 +656,6 @@
         "unWatchOHLCVForSymbols": [
             {
                 "description": "swap ohlcv unsubscribe for two symbol/timeframe pairs in one request, acknowledged per topic",
-                "disabledCS": "the c# base leaves the unsubscribe future unresolved - cs/ccxt/base/Exchange.BaseMethods.cs cleanUnsubscription ends with a commented-out `// client.resolve(true, unsubHash);` while ts/src/base/Exchange.ts resolves, so every unWatch* fixture hangs in c# only - pre-existing on master, see lighter.json",
                 "disabledPHP": "the php __call camelCase to snake_case fallback splits only on [a-z0-9][A-Z], so unWatchOHLCVForSymbols is looked up as un_watch_ohlcvfor_symbols instead of the transpiled un_watch_ohlcv_for_symbols - pre-existing harness limitation, no other ws fixture covers *OHLCVForSymbols",
                 "input": [
                     [
@@ -1022,7 +1290,6 @@
         "watchOrdersForSymbols": [
             {
                 "description": "updates for an unrequested symbol do not bring back already-returned orders",
-                "disabledRS": "the rust client keeps the results stored for the other hashes of a multi-hash watch, so a frame that updates two requested symbols is returned again by the next read in place of the following frame - needs a rust runtime fix (take_settled), not a blofin one",
                 "input": [
                     [
                         "BTC/USDT:USDT",

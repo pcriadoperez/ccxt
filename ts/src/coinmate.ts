@@ -6,7 +6,7 @@ import Exchange from './abstract/coinmate.js';
 import { ExchangeError, InvalidOrder, OrderNotFound, RateLimitExceeded, InsufficientFunds, AuthenticationError, ArgumentsRequired } from './base/errors.js';
 import { Precise } from './base/Precise.js';
 import { TICK_SIZE } from './base/functions/number.js';
-import type { Balances, Currency, Dict, List, Int, Market, NullableDict, FeeString, Num, Order, OrderBook, OrderSide, OrderType, Str, Strings, Ticker, Tickers, Trade, TradingFeeInterface, Transaction, int, Endpoint } from './base/types.js';
+import type { BalanceAccount, Balances, Currency, Dict, List, Int, Market, NullableDict, FeeString, Num, Order, OrderBook, OrderSide, OrderType, Str, Strings, Ticker, Tickers, Trade, TradingFeeInterface, Transaction, int, Endpoint, Bool } from './base/types.js';
 
 //  ---------------------------------------------------------------------------
 
@@ -239,6 +239,7 @@ export default class coinmate extends Exchange {
                 },
             },
             'options': {
+                'createMarketBuyOrderRequiresPrice': true,
                 'withdraw': {
                     'fillResponsefromRequest': true,
                     'methods': {
@@ -274,8 +275,8 @@ export default class coinmate extends Exchange {
                         'hedged': false,
                         'trailing': true, // todo implement
                         'leverage': false,
-                        'marketBuyByCost': false,
-                        'marketBuyRequiresPrice': false,
+                        'marketBuyByCost': true,
+                        'marketBuyRequiresPrice': true,
                         'selfTradePrevention': false,
                         'iceberg': true, // todo
                     },
@@ -458,8 +459,8 @@ export default class coinmate extends Exchange {
         for (let i = 0; i < currencyIds.length; i++) {
             const currencyId = currencyIds[i];
             const code = this.safeCurrencyCode (currencyId);
-            const balance = this.safeDict (balances, currencyId);
-            const account = this.account ();
+            const balance = this.safeDict (balances, currencyId, {});
+            const account: BalanceAccount = this.account ();
             account['free'] = this.safeString (balance, 'available');
             account['used'] = this.safeString (balance, 'reserved');
             account['total'] = this.safeString (balance, 'balance');
@@ -544,7 +545,7 @@ export default class coinmate extends Exchange {
         //         }
         //     }
         //
-        const data = this.safeDict (response, 'data') as Dict;
+        const data = this.safeDict (response, 'data', {});
         return this.parseTicker (data, market);
     }
 
@@ -588,7 +589,10 @@ export default class coinmate extends Exchange {
         for (let i = 0; i < keys.length; i++) {
             const market = this.market (keys[i]);
             const ticker = this.parseTicker (this.safeDict (data, keys[i], {}), market);
-            result[market['symbol']] = ticker;
+            const symbol = market['symbol'];
+            if (symbol !== undefined) {
+                result[symbol] = ticker;
+            }
         }
         return this.filterByArrayTickers (result, 'symbol', symbolsNormalized);
     }
@@ -775,7 +779,7 @@ export default class coinmate extends Exchange {
             await this.loadMarkets ();
         }
         const currency = this.currency (code);
-        const withdrawOptions = this.safeDict (this.options, 'withdraw', {});
+        const withdrawOptions: Dict = this.options['withdraw'];
         const methods = this.safeDict (withdrawOptions, 'methods', {});
         const method = this.safeString (methods, code);
         if (method === undefined) {
@@ -789,29 +793,7 @@ export default class coinmate extends Exchange {
         if (tagWithdrawTag !== undefined) {
             request['destinationTag'] = tagWithdrawTag;
         }
-        const requestParams = this.extend (request, paramsWithdrawTag);
-        let response = undefined;
-        if (method === 'privatePostBitcoinWithdrawal') {
-            response = await this.privatePostBitcoinWithdrawal (requestParams);
-        } else if (method === 'privatePostLitecoinWithdrawal') {
-            response = await this.privatePostLitecoinWithdrawal (requestParams);
-        } else if (method === 'privatePostBitcoinCashWithdrawal') {
-            response = await this.privatePostBitcoinCashWithdrawal (requestParams);
-        } else if (method === 'privatePostEthereumWithdrawal') {
-            response = await this.privatePostEthereumWithdrawal (requestParams);
-        } else if (method === 'privatePostRippleWithdrawal') {
-            response = await this.privatePostRippleWithdrawal (requestParams);
-        } else if (method === 'privatePostDashWithdrawal') {
-            response = await this.privatePostDashWithdrawal (requestParams);
-        } else if (method === 'privatePostDaiWithdrawal') {
-            response = await this.privatePostDaiWithdrawal (requestParams);
-        } else if (method === 'privatePostAdaWithdrawal') {
-            response = await this.privatePostAdaWithdrawal (requestParams);
-        } else if (method === 'privatePostSolWithdrawal') {
-            response = await this.privatePostSolWithdrawal (requestParams);
-        } else {
-            throw new ExchangeError (this.id + ' withdraw() does not support the ' + method + ' method');
-        }
+        const response: Dict = await this.withdrawByMethod (method, this.extend (request, paramsWithdrawTag));
         //
         //     {
         //         "error": false,
@@ -833,6 +815,29 @@ export default class coinmate extends Exchange {
             transaction['status'] = 'pending';
         }
         return transaction;
+    }
+
+    async withdrawByMethod (method: string, request: Dict): Promise<Dict> {
+        if (method === 'privatePostBitcoinWithdrawal') {
+            return await this.privatePostBitcoinWithdrawal (request);
+        } else if (method === 'privatePostLitecoinWithdrawal') {
+            return await this.privatePostLitecoinWithdrawal (request);
+        } else if (method === 'privatePostBitcoinCashWithdrawal') {
+            return await this.privatePostBitcoinCashWithdrawal (request);
+        } else if (method === 'privatePostEthereumWithdrawal') {
+            return await this.privatePostEthereumWithdrawal (request);
+        } else if (method === 'privatePostRippleWithdrawal') {
+            return await this.privatePostRippleWithdrawal (request);
+        } else if (method === 'privatePostDashWithdrawal') {
+            return await this.privatePostDashWithdrawal (request);
+        } else if (method === 'privatePostDaiWithdrawal') {
+            return await this.privatePostDaiWithdrawal (request);
+        } else if (method === 'privatePostAdaWithdrawal') {
+            return await this.privatePostAdaWithdrawal (request);
+        } else if (method === 'privatePostSolWithdrawal') {
+            return await this.privatePostSolWithdrawal (request);
+        }
+        throw new ExchangeError (this.id + ' withdraw() does not support the ' + method + ' method');
     }
 
     /**
@@ -862,7 +867,7 @@ export default class coinmate extends Exchange {
             request['timestampFrom'] = since;
         }
         const response = await this.privatePostTradeHistory (this.extend (request, params));
-        const data = this.safeList (response, 'data', []) as List;
+        const data = this.safeList (response, 'data', []);
         return this.parseTrades (data, undefined, since, limitResolved);
     }
 
@@ -967,7 +972,7 @@ export default class coinmate extends Exchange {
         //         ]
         //     }
         //
-        const data = this.safeList (response, 'data', []) as List;
+        const data = this.safeList (response, 'data', []);
         return this.parseTrades (data, market, since, limit);
     }
 
@@ -1177,8 +1182,10 @@ export default class coinmate extends Exchange {
      * @param {string} type 'market' or 'limit'
      * @param {string} side 'buy' or 'sell'
      * @param {float} amount how much of currency you want to trade in units of base currency
-     * @param {float} [price] the price at which the order is to be fulfilled, in units of the quote currency, ignored in market orders
+     * @param {float} [price] the price at which the order is to be fulfilled, in units of the quote currency, for market buy orders it is only used to calculate the cost (amount * price)
      * @param {object} [params] extra parameters specific to the exchange API endpoint
+     * @param {float} [params.cost] *market buy only* the amount of quote currency to spend, used instead of amount * price
+     * @param {boolean} [params.createMarketBuyOrderRequiresPrice] *market buy only* default is true, set to false to pass the cost to spend in the amount argument
      * @returns {object} an [order structure]{@link https://docs.ccxt.com/?id=order-structure}
      */
     override async createOrder (symbol: string, type: OrderType, side: OrderSide, amount: number, price: Num = undefined, params: Dict = {}): Promise<Order> {
@@ -1190,11 +1197,26 @@ export default class coinmate extends Exchange {
         const request: Dict = {
             'currencyPair': market['id'],
         };
+        let paramsRemaining: Dict = params;
         if (type === 'market') {
             if (side === 'buy') {
-                request['total'] = this.amountToPrecision (symbol, amount); // amount in fiat
+                // buyInstant takes the total amount of quote currency to spend
+                let createMarketBuyOrderRequiresPrice: Bool = true;
+                [ createMarketBuyOrderRequiresPrice, paramsRemaining ] = this.handleOptionBoolAndParams (params, 'createOrder', 'createMarketBuyOrderRequiresPrice', true);
+                const cost = this.safeString (paramsRemaining, 'cost');
+                paramsRemaining = this.omit (paramsRemaining, 'cost');
+                let quoteAmount: Str = this.numberToString (amount);
+                if (cost !== undefined) {
+                    quoteAmount = cost;
+                } else if (createMarketBuyOrderRequiresPrice) {
+                    if (price === undefined) {
+                        throw new InvalidOrder (this.id + ' createOrder() requires the price argument for market buy orders to calculate the total cost to spend (amount * price), alternatively pass the cost param, or set the createMarketBuyOrderRequiresPrice option or param to false and pass the cost to spend in the amount argument');
+                    }
+                    quoteAmount = Precise.stringMul (quoteAmount, this.numberToString (price));
+                }
+                request['total'] = this.costToPrecision (symbol, quoteAmount);
             } else {
-                request['amount'] = this.amountToPrecision (symbol, amount); // amount in fiat
+                request['amount'] = this.amountToPrecision (symbol, amount); // amount in crypto
             }
             method += 'Instant';
         } else {
@@ -1202,24 +1224,25 @@ export default class coinmate extends Exchange {
             request['price'] = this.priceToPrecision (symbol, price);
             method += this.capitalize (type);
         }
-        const requestParams = this.extend (request, params);
-        let response = undefined;
-        if (method === 'privatePostBuyInstant') {
-            response = await this.privatePostBuyInstant (requestParams);
-        } else if (method === 'privatePostSellInstant') {
-            response = await this.privatePostSellInstant (requestParams);
-        } else if (method === 'privatePostBuyLimit') {
-            response = await this.privatePostBuyLimit (requestParams);
-        } else if (method === 'privatePostSellLimit') {
-            response = await this.privatePostSellLimit (requestParams);
-        } else {
-            throw new InvalidOrder (this.id + ' createOrder() does not support order type ' + type);
-        }
+        const response: Dict = await this.createOrderByMethod (method, type, this.extend (request, paramsRemaining));
         const id = this.safeString (response, 'data');
         return this.safeOrder ({
             'info': response,
             'id': id,
         }, market);
+    }
+
+    async createOrderByMethod (method: string, type: OrderType, request: Dict): Promise<Dict> {
+        if (method === 'privatePostBuyInstant') {
+            return await this.privatePostBuyInstant (request);
+        } else if (method === 'privatePostSellInstant') {
+            return await this.privatePostSellInstant (request);
+        } else if (method === 'privatePostBuyLimit') {
+            return await this.privatePostBuyLimit (request);
+        } else if (method === 'privatePostSellLimit') {
+            return await this.privatePostSellLimit (request);
+        }
+        throw new InvalidOrder (this.id + ' createOrder() does not support order type ' + type);
     }
 
     /**
@@ -1245,7 +1268,7 @@ export default class coinmate extends Exchange {
             market = this.market (symbol);
         }
         const response = await this.privatePostOrderById (this.extend (request, params));
-        const data = this.safeDict (response, 'data') as Dict;
+        const data = this.safeDict (response, 'data', {});
         return this.parseOrder (data, market);
     }
 
@@ -1273,7 +1296,7 @@ export default class coinmate extends Exchange {
         //        }
         //    }
         //
-        const data = this.safeDict (response, 'data') as Dict;
+        const data = this.safeDict (response, 'data', {});
         return this.parseOrder (data);
     }
 
@@ -1285,7 +1308,7 @@ export default class coinmate extends Exchange {
         const apiName = api[0];
         let bodySigned: Str = undefined;
         let headersSigned: NullableDict = undefined;
-        const apiUrl = this.safeString (this.urls['api'], 'rest');
+        const apiUrl: Str = this.urls['api']['rest'];
         if (apiUrl === undefined) {
             throw new ExchangeError (this.id + ' sign() has no API URL for this endpoint');
         }
@@ -1316,7 +1339,7 @@ export default class coinmate extends Exchange {
         return { 'url': url, 'method': method, 'body': bodyResolved, 'headers': headersResolved };
     }
 
-    override handleErrors (code: int, reason: string, url: string, method: string, headers: Dict, body: string, response: any, requestHeaders: NullableDict, requestBody: Str) {
+    override handleErrors (code: int, reason: string, url: string, method: string, headers: Dict, body: string, response: Dict | List | null | undefined, requestHeaders: NullableDict, requestBody: Str): Bool {
         if (response === undefined) {
             return undefined; // fallback to default error handler
         }

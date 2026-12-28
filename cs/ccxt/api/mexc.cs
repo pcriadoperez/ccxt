@@ -7,7 +7,7 @@
 
 namespace ccxt;
 
-public partial class mexc : Exchange
+public partial class mexc : MexcExchange
 {
     public mexc (object args = null): base(args) {}
 
@@ -758,6 +758,13 @@ public partial class mexc : Exchange
     public async Task<Dictionary<string, object>> contractPublicGetFairPriceSymbol (object parameters = null)
     {
         return await this.callAsync<Dictionary<string, object>> ("contractPublicGetFairPriceSymbol",parameters);
+    }
+
+    /// <summary>Calls the contractPublicGetFundingRate endpoint.</summary>
+    /// <returns>a JSON object</returns>
+    public async Task<Dictionary<string, object>> contractPublicGetFundingRate (object parameters = null)
+    {
+        return await this.callAsync<Dictionary<string, object>> ("contractPublicGetFundingRate",parameters);
     }
 
     /// <summary>Calls the contractPublicGetFundingRateSymbol endpoint.</summary>
