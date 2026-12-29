@@ -29,12 +29,13 @@ export class AlertsToolProfile extends HostedToolProfile {
     }
 }
 
+// The whole text stays below 4,096 bytes: Claude Code cuts off what comes after, and there it is the rule about API keys.
 // each [from, to] must match exactly once, like the description edits of the hosted profile
 const EDITS: readonly (readonly [ string, string ])[] = [
     [ 'CCXT market data (hosted, read-only): public prices, order books, candles and trades from major crypto exchanges.', 'CCXT market data and alerts: prices, order books, candles and trades from major exchanges.' ],
     [ 'call show_chart, show_orderbook, show_tickers or show_table. No trading', 'call show_chart, show_orderbook, show_tickers or show_table. Alerts: preview_alert, create_alert. No trading' ],
     [ '\n\nTrading and account requests', `
-- Alerts watch a price, a % move or a funding rate on any ccxt exchange and send a message to Telegram, a webhook, Discord, Slack or a Claude task. Call preview_alert, show the person its sentence and the current value, and save with create_alert after a yes. The Alerts ID (al_...) is an alert-management code: it manages all alerts of one person, is shown in full only when it is made, and every alert tool takes it as alertsId. Keep it for the rest of the conversation; a new chat needs it again. For "why has it not fired", read status in show_alerts. An alert is a message, never an order.
+- Alerts watch a price, a % move or a funding rate and send a message to Telegram, a webhook, Discord, Slack or a Claude task. Call preview_alert, show its sentence and the current value, and save with create_alert after a yes. The Alerts ID (al_...) is an alert-management code for all alerts of one person, shown in full only when it is made; every alert tool takes it as alertsId. Keep it; a new chat needs it again. For "why has it not fired", read status in show_alerts. An alert is a message, never an order.
 
 Trading and account requests` ],
     [ 'this server has no accounts and no tool here does them, so do not just decline. Say this connector is read-only public data, then', 'this server has no accounts and no tool here does them, so do not just decline. Say this connector has market data and alerts only, then' ],
