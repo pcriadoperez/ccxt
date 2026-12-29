@@ -50,6 +50,9 @@ const BREAKER_OPEN_MS = 10000;
 // close the alert tools for everybody by being slow
 const SLOW_CALL = /\/(?:test|preview|destinations|alerts|events\/subscribe|events\/poll)$/;
 const SLOW_PER_CALLER = 4;
+// of these, the calls that wait for an address the caller chose: it can be slow on purpose, so
+// they get half of all places, and a rule can still be checked and saved
+const OUTWARD_CALL = /\/(?:test|destinations|events\/subscribe)$/;
 export const API = '/alerts/api/v1';
 
 const HINTS: Record<string, string> = {
@@ -90,6 +93,7 @@ export class AlertsClient {
     private options: AlertsClientOptions;
     private now: () => number;
     private running = 0;
+    private outward = 0;
     private failures = 0;
     private openUntil = 0;
     private probing = false;
@@ -102,8 +106,10 @@ export class AlertsClient {
 
     async call<T = any> (method: string, path: string, options: CallOptions = {}): Promise<T> {
         const caller = slowCaller (method, path, options);
-        const probe = this.admit (caller);
+        const outward = caller !== undefined && OUTWARD_CALL.test (path);
+        const probe = this.admit (caller, outward);
         this.running += 1;
+        this.outward += outward ? 1 : 0;
         if (caller !== undefined) {
             this.slow.set (caller, (this.slow.get (caller) ?? 0) + 1);
         }
@@ -115,6 +121,7 @@ export class AlertsClient {
             return await this.send (method, path, options);
         } finally {
             this.running -= 1;
+            this.outward -= outward ? 1 : 0;
             if (caller !== undefined) {
                 this.slow.set (caller, (this.slow.get (caller) ?? 1) - 1);
                 if (this.slow.get (caller) === 0) {
@@ -129,14 +136,15 @@ export class AlertsClient {
 
     // refuses at once while the service is down or all places are taken, so a hung service
     // cannot take what market data needs. True when this call is the one probe
-    private admit (caller: string | undefined): boolean {
+    private admit (caller: string | undefined, outward: boolean): boolean {
         const wait = this.openUntil - this.now ();
         if (wait > 0) {
             throw apiError ('UNAVAILABLE', 'Alerts are not available right now. Saved alerts are not lost.', { 'retryAfterSeconds': Math.ceil (wait / 1000) });
         }
         const slow = [ ...this.slow.values () ].reduce ((sum, count) => sum + count, 0);
         const tooSlow = caller !== undefined && (slow >= Math.ceil (this.options.maxConcurrent * 3 / 4) || (caller !== ANYONE && (this.slow.get (caller) ?? 0) >= SLOW_PER_CALLER));
-        if (this.running >= this.options.maxConcurrent || this.probing || tooSlow) {
+        const tooFar = outward && this.outward >= Math.ceil (this.options.maxConcurrent / 2);
+        if (this.running >= this.options.maxConcurrent || this.probing || tooSlow || tooFar) {
             throw apiError ('UNAVAILABLE', 'Too many alert calls at once on this shared server.', { 'retryAfterSeconds': 2 });
         }
         this.probing = this.failures >= BREAKER_FAILURES;

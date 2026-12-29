@@ -251,7 +251,7 @@ export class FakeAlertsApi {
         if (!options.test) {
             alert.lastFiredAt = at;
         }
-        return { eventId, 'deliveries': (to.length > 0) ? deliveries : [] };
+        return { eventId, deliveries };
     }
 
     private route (request: SeenRequest): [ number, any ] {

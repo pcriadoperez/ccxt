@@ -67,6 +67,15 @@ for (const era of ERAS) {
         assert.match (again.data.existing, /already saved/);
         assert.equal (h.api.owners[0].alerts.size, 1);
 
+        const nowhere = await tool (url, era, 'test_alert', { alertsId, alertId });
+        assert.deepEqual ([ nowhere.data.deliveries[0].reason, /add_alert_destination/.test (nowhere.data.next) ], [ 'no_destination', true ]);
+        const cleared = await tool (url, era, 'update_alert', { alertsId, alertId, 'note': 'None' });
+        assert.equal (h.api.calls ('PATCH', /alerts/)[0].body.note, null);
+        assert.equal (cleared.data.next, undefined);
+        h.api.owners[0].alerts.get (alertId).state = 'ended';
+        assert.match ((await tool (url, era, 'update_alert', { alertsId, alertId, 'value': RULE.value })).data.next, /not watching: it is ended.*paused: false/);
+        h.api.owners[0].alerts.get (alertId).state = 'active';
+
         const added = await tool (url, era, 'add_alert_destination', { alertsId, 'type': 'telegram' });
         assert.match (added.data.link, /^https:\/\/t\.me\//);
         assert.match (added.data.next, /Accept/);
@@ -242,7 +251,7 @@ for (const era of ERAS) {
         };
         assert.equal ((await panel ({ 'action': 'pause', 'id': alertId })).result.structuredContent.alerts[0].state, 'paused');
         assert.equal ((await panel ({ 'action': 'resume', 'id': alertId })).result.structuredContent.alerts[0].state, 'active');
-        assert.deepEqual ((await panel ({ 'action': 'test', 'id': alertId })).result.structuredContent.deliveries, []);
+        assert.deepEqual ((await panel ({ 'action': 'test', 'id': alertId })).result.structuredContent.deliveries.map ((row: any) => row.reason), [ 'no_destination' ]);
         h.api.requests = [];
         const history = (await panel ({ 'action': 'history', 'id': alertId })).result.structuredContent.history;
         assert.deepEqual (h.api.requests.map ((request) => request.path.split ('/').at (-1)), [ 'deliveries', 'panel-pass' ], 'an ID has 60 calls a minute: no list that cannot have changed');

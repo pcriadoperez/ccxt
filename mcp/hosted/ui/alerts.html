@@ -233,7 +233,8 @@
     }
 
     function testResult (answer) {
-        var deliveries = answer.structured.deliveries || [];
+        // nowhere to send to: one row without a destination
+        var deliveries = (answer.structured.deliveries || []).filter (function (delivery) { return delivery.destination; });
         if (!deliveries.length) {
             return 'The test has nowhere to go yet.';
         }

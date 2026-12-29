@@ -58,7 +58,7 @@ const UPDATE_INPUT = z.object ({
     'window': optional,
     'fire': optional,
     'cooldown': optional,
-    'note': optional,
+    'note': optional.describe ('"none" removes it'),
     'destinationIds': z.array (z.string ()).optional ().describe ('["all"] = all'),
     'paused': z.boolean ().optional (),
     'renew': z.boolean ().optional (),
@@ -330,11 +330,16 @@ export function registerAlertTools (server: McpServer, ctx: ServerContext, { cli
         if (changes.destinationIds?.length === 1 && changes.destinationIds[0] === 'all') {
             changes.destinationIds = null;
         }
+        // an empty text means "not given" (profile.ts), so removing needs a word
+        if (changes.note?.trim ().toLowerCase () === 'none') {
+            changes.note = null;
+        }
         if (Object.keys (changes).length === 0) {
             throw new ArgError ('nothing to change', 'send at least one field besides alertId');
         }
         const { alert } = await client.call ('PATCH', path ('alerts', alertId), { 'bearer': ownerOf (alertsId), 'body': changes });
-        return { 'alert': alertForModel (alert) };
+        const next = (alert.state === 'active' || changes.paused === true) ? undefined : 'Saved, but this alert is not watching: it is ' + alert.state + '. Ask whether to start it again; update_alert with paused: false does that.';
+        return { 'alert': alertForModel (alert), next };
     });
 
     tool ('delete_alert', 'Delete an alert', 'Delete one alert for good. To stop it for a while, use update_alert with paused.', ONE_ALERT_INPUT, REMOVES, async (args) => {
@@ -352,7 +357,7 @@ export function registerAlertTools (server: McpServer, ctx: ServerContext, { cli
         return {
             'deliveries': deliveries.map (deliveryForModel),
             'destination': (answer?.destination === undefined) ? undefined : destinationForModel (answer.destination),
-            'next': (deliveries.length === 0 && answer?.destination === undefined) ? ASK_WHERE : undefined,
+            'next': (answer?.destination === undefined && deliveries.every ((item) => item.reason === 'no_destination')) ? ASK_WHERE : undefined,
         };
     });
 

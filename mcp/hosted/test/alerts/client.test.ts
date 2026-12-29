@@ -125,6 +125,17 @@ test ('M1 client: slow calls of one caller, or of many, leave room for everybody
     }
 });
 
+test ('M1 client: addresses that are slow on purpose leave room to check and save a rule', async () => {
+    api.delayMs = 400;
+    const client = make ({ 'timeoutMs': 3000 });
+    const slow = (key: string, path: string) => as (key, 'client', () => client.call ('POST', path, { 'bearer': 'al_' + key, 'body': { 'name': 'x', 'arguments': {}, 'url': 'https://app.example.com/x', 'cursor': null } }));
+    const refused = async (call: Promise<any>) => /Too many alert calls/.test (String ((await Promise.allSettled ([ call ]) as any)[0].reason?.message));
+    const held = [ 'a', 'b', 'c' ].flatMap ((key) => Array.from ({ 'length': 4 }, () => refused (slow (key, '/internal/events/subscribe'))));
+    const saved = [ 'preview', 'alerts' ].map ((name) => refused (slow ('d', API + ((name === 'alerts') ? '/alerts' : '/alerts/preview'))));
+    assert.deepEqual (await Promise.all (saved), [ false, false ]);
+    assert.equal ((await Promise.all (held)).filter ((item) => !item).length, 8);
+});
+
 test ('M1 client: a slow call is never the probe: it asks for something quick first', async () => {
     const client = make ();
     const slow = () => client.call ('POST', API + '/alerts/preview', { 'body': { 'kind': 'price', 'exchange': 'binance', 'symbol': 'BTC/USDT', 'condition': 'crosses_above', 'value': '1' } });
