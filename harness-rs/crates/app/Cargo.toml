@@ -1,0 +1,17 @@
+[package]
+name = "harness-app"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "ccxt-harness-rs"
+path = "src/main.rs"
+
+[dependencies]
+harness-engine = { path = "../engine" }
+gpui = "0.3"
+gpui_platform = { version = "0.3", features = ["font-kit"] }
+gpui-component = "1.2"
+gpui-kit-assets = "1.2"

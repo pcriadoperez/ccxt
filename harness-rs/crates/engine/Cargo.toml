@@ -1,0 +1,41 @@
+[package]
+name = "harness-engine"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[features]
+default = ["all"]
+all = ["ccxt/all", "ccxt-pro/all", "ccxt-prediction/all"]
+# Compiling every exchange takes about 12 GB of memory. This set is for working on the app itself.
+few = ["ccxt/okx", "ccxt-pro/okx", "ccxt/kucoin", "ccxt-pro/kucoin", "ccxt/bitget", "ccxt-pro/bitget", "ccxt/gate", "ccxt-pro/gate", "ccxt/kraken", "ccxt-pro/kraken", "ccxt/coinbase", "ccxt-pro/coinbase", "ccxt/binance", "ccxt-pro/binance", "ccxt/hyperliquid", "ccxt-pro/hyperliquid", "ccxt-prediction/polymarket", "ccxt-prediction/kalshi"]
+
+[dependencies]
+anyhow = "1"
+async-trait = "0.1"
+base64 = "0.22"
+ccxt = { version = "4.6", default-features = false }
+ccxt-pro = { version = "4.6", default-features = false }
+ccxt-prediction = { version = "4.6", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+futures = "0.3"
+iana-time-zone = "0.1"
+rand = "0.9"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "stream", "json", "gzip"] }
+rmcp = { version = "3.17", default-features = false, features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest", "reqwest"] }
+http = "1"
+rquickjs = { version = "0.15", features = ["parallel"] }
+schemars = "1"
+serde_path_to_error = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util", "net"] }
+tokio-util = "0.7"
+
+[dev-dependencies]
+tempfile = "3"
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+keyring = { version = "3", features = ["apple-native", "windows-native"] }

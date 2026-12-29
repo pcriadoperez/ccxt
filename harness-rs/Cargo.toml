@@ -1,0 +1,23 @@
+[workspace]
+members = ["crates/engine", "crates/app"]
+resolver = "3"
+
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
+opt-level = 1
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 8
+strip = "symbols"
+
+# Quick optimised builds while developing: cargo build --profile quick --no-default-features --features few
+[profile.quick]
+inherits = "release"
+opt-level = 1
+lto = "off"
+codegen-units = 16
+incremental = true
+strip = "debuginfo"
