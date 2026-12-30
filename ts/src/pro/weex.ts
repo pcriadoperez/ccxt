@@ -131,7 +131,7 @@ export default class weex extends weexRest {
             'method': method,
             'params': [ channel ],
         };
-        const subscriptionExtended: Dict = this.extend (subscription, { 'id': id.toString () });
+        const subscriptionExtended: Dict = this.extend (subscription, { 'id': id.toString (), 'isPrivate': true });
         return await this.watch (url, messageHash, this.deepExtend (message, params), subscribeHash, subscriptionExtended);
     }
 
@@ -2014,7 +2014,31 @@ export default class weex extends weexRest {
                 this.throwBroadlyMatchedException (this.exceptions['broad'], msg, feedback);
                 throw new ExchangeError (feedback);
             } catch (error) {
-                client.reject (error);
+                const id = this.safeString (message, 'id');
+                let isRefusedSubscription = false;
+                if (id !== undefined) {
+                    // a refused subscription is forgotten, so that the next call sends it again
+                    const subscriptionsByHash: Dict = client.subscriptions;
+                    const keys = Object.keys (subscriptionsByHash);
+                    for (let i = 0; i < keys.length; i++) {
+                        const messageHash = keys[i];
+                        if (!(messageHash in client.subscriptions)) {
+                            continue;
+                        }
+                        const subscription = this.safeDict (client.subscriptions, messageHash);
+                        if (this.safeString (subscription, 'id') === id) {
+                            delete client.subscriptions[messageHash];
+                            // several message hashes wait for one private subscription, they are all rejected below
+                            if (!this.safeBool (subscription, 'isPrivate', false)) {
+                                isRefusedSubscription = true;
+                                client.reject (error, messageHash);
+                            }
+                        }
+                    }
+                }
+                if (!isRefusedSubscription) {
+                    client.reject (error);
+                }
                 return true;
             }
         }
