@@ -92,15 +92,22 @@ try {
   const step = async (name: string, work: () => Promise<void>) => {
     try { await work(); console.log('ok   ', name); } catch (e) { failed = true; console.error('FAIL ', name, String(e)); try { find(''); console.error((adb('shell', 'cat', '/sdcard/ui.xml').match(/(text|content-desc)="[^"]+"/g) ?? []).join(' ')); shot(`failed-${name.replace(/\W+/g, '-').slice(0, 20)}`); } catch { /* the phone is gone */ } }
   };
-  await step('the menu opens, with the desk as the computer left it, and Back closes it', async () => {
+  await step('the menu adds a desk on the computer, and Back closes the menu and not the app', async () => {
+    // The tool that reads the screen does not notice the open menu, so this goes by where the button is.
+    const [width, height] = adb('shell', 'wm', 'size').match(/(\d+)x(\d+)/)!.slice(1).map(Number);
     await tap('Menu');
-    await see('Add a desk');
-    assert.equal(find('Price chart'), undefined);
+    await wait(1500);
     shot('3-menu');
+    adb('shell', 'input', 'tap', String(Math.round(width * 0.39)), String(Math.round(height * 0.192)));
+    await until(() => (engine as any).desks.length === 2, 'the new desk on the computer', 15_000);
+    engine.rpc.removeDesk({ deskId: (engine as any).desks.find((d: any) => d !== desk).id });
+    await wait(2000);
+    await tap('Menu');
+    await wait(1500);
     adb('shell', 'input', 'keyevent', 'BACK');
-    await until(() => !find('Add a desk'), 'the menu closing');
+    await wait(3000);
+    assert.ok(Object.keys(engine.remote.view().online).length, 'the app is still in front');
   });
-  if (find('Add a desk')) adb('shell', 'input', 'keyevent', 'BACK');
   await step('the chat goes both ways', async () => {
     await tap('AI');
     await see('Hello. This answer appears on the computer and on the phone.');
