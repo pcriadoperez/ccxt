@@ -46,7 +46,7 @@ Thread.sleep(forTimeInterval: warm)
 func sample() -> (Double, Double, Double, Double, Int) {
     let all = family(root).compactMap(usage)
     return (all.map { Double($0.ri_phys_footprint) }.reduce(0, +) / 1048576, all.map { ms($0.ri_user_time + $0.ri_system_time) }.reduce(0, +),
-            all.map { Double($0.ri_billed_energy) }.reduce(0, +) / 1e6, all.map { Double($0.ri_interrupt_wkups + $0.ri_pkg_idle_wkups) }.reduce(0, +), all.count)
+            all.map { Double($0.ri_energy_nj) }.reduce(0, +) / 1e6, all.map { Double($0.ri_interrupt_wkups + $0.ri_pkg_idle_wkups) }.reduce(0, +), all.count)
 }
 let (x, s0) = (sample(), Date())
 Thread.sleep(forTimeInterval: span)
