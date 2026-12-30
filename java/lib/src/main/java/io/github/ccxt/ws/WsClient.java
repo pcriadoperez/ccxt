@@ -724,7 +724,7 @@ public class WsClient {
             return result;
         }
         return CompletableFuture.failedFuture(
-                new RuntimeException("WebSocket not connected: " + this.url));
+                new NetworkError("WebSocket not connected: " + this.url));
     }
 
     /**
@@ -803,7 +803,7 @@ public class WsClient {
         if (future.isSuccess()) {
             result.complete(null);
         } else {
-            result.completeExceptionally(future.cause());
+            result.completeExceptionally(wrapAsNetworkError(future.cause()));
         }
     }
 

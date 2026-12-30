@@ -2792,7 +2792,7 @@ public class BaseExchange implements SharedExchangeSurface {
                 backoffDelay = this.calculateWsBackoffDelay(url.toString());
             }
             client.connect(backoffDelay)
-                    .thenAccept(connected -> sendWatchMessage(client, message, subscribeHash, future))
+                    .thenCompose(connected -> sendWatchMessage(client, message))
                     .exceptionally(ex -> rejectWatchFuture(client, subscribeHash, future, ex));
         }
         return (CompletableFuture<T>) future.getFuture();
@@ -2830,41 +2830,22 @@ public class BaseExchange implements SharedExchangeSurface {
                 backoffDelay = this.calculateWsBackoffDelay(url.toString());
             }
             client.connect(backoffDelay)
-                    .thenAccept(connected -> sendWatchMultipleMessage(client, message, missingSubscriptions, raceFuture))
+                    .thenCompose(connected -> sendWatchMessage(client, message))
                     .exceptionally(ex -> rejectWatchMultipleFuture(client, missingSubscriptions, raceFuture, ex));
         }
 
         return (CompletableFuture<T>) raceFuture.getFuture();
     }
 
-    private void sendWatchMessage(Client client, Object message, String subscribeHash, io.github.ccxt.ws.Future future) {
-        if (message != null) {
-            try {
-                client.send(message);
-            } catch (Exception ex) {
-                client.subscriptionsMap().remove(subscribeHash);
-                future.reject(ex);
-            }
-        }
+    // a failed send reaches the caller through the returned future, see rejectWatchFuture()
+    private CompletableFuture<Void> sendWatchMessage(Client client, Object message) {
+        return (message == null) ? CompletableFuture.completedFuture(null) : client.send(message);
     }
 
     private Void rejectWatchFuture(Client client, String subscribeHash, io.github.ccxt.ws.Future future, Throwable ex) {
         client.subscriptionsMap().remove(subscribeHash);
         future.reject(ex);
         return null;
-    }
-
-    private void sendWatchMultipleMessage(Client client, Object message, java.util.List<String> missingSubscriptions, io.github.ccxt.ws.Future raceFuture) {
-        if (message != null) {
-            try {
-                client.send(message);
-            } catch (Exception ex) {
-                for (String subHash : missingSubscriptions) {
-                    client.subscriptionsMap().remove(subHash);
-                }
-                raceFuture.reject(ex);
-            }
-        }
     }
 
     private Void rejectWatchMultipleFuture(Client client, java.util.List<String> missingSubscriptions, io.github.ccxt.ws.Future raceFuture, Throwable ex) {
