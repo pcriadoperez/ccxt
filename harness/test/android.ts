@@ -90,7 +90,7 @@ try {
   await wait(1500);
   // From here on one failure does not hide the next.
   const step = async (name: string, work: () => Promise<void>) => {
-    try { await work(); console.log('ok   ', name); } catch (e) { failed = true; console.error('FAIL ', name, String(e)); try { shot(`failed-${name.split(' ').slice(0, 3).join('-')}`); } catch { /* the phone is gone */ } }
+    try { await work(); console.log('ok   ', name); } catch (e) { failed = true; console.error('FAIL ', name, String(e)); try { find(''); console.error((adb('shell', 'cat', '/sdcard/ui.xml').match(/(text|content-desc)="[^"]+"/g) ?? []).join(' ')); shot(`failed-${name.replace(/\W+/g, '-').slice(0, 20)}`); } catch { /* the phone is gone */ } }
   };
   await step('the menu opens, with the desk as the computer left it, and Back closes it', async () => {
     await tap('Menu');
@@ -100,6 +100,7 @@ try {
     adb('shell', 'input', 'keyevent', 'BACK');
     await until(() => !find('Add a desk'), 'the menu closing');
   });
+  if (find('Add a desk')) adb('shell', 'input', 'keyevent', 'BACK');
   await step('the chat goes both ways', async () => {
     await tap('AI');
     await see('Hello. This answer appears on the computer and on the phone.');
