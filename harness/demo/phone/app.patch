@@ -1,0 +1,93 @@
+--- a/src/engine/remote.ts
++++ b/src/engine/remote.ts
+@@ -141,10 +141,10 @@
+     // From outside, the phone needs the introduction service. On the same Wi-Fi it does not, so do not wait for long.
+     if (!this.local) await Promise.race([endpoint.online(), new Promise((r) => setTimeout(r, 6000))]);
+     this.reachable = this.isReachable();
+-    const { EndpointTicket } = await import('@number0/iroh');
++    const { EndpointTicket, EndpointAddr } = await import('@number0/iroh');
+     this.stopPairing();
+     const code = randomBytes(16).toString('hex');
+-    this.pairing = { code, tries: 0, text: pairText(EndpointTicket.fromAddr(endpoint.addr()).toString(), code), expires: Date.now() + PAIR_MS, timer: setTimeout(() => this.stopPairing(), PAIR_MS) };
++    this.pairing = { code, tries: 0, text: pairText(EndpointTicket.fromAddr(new EndpointAddr(endpoint.addr().id(), endpoint.addr().relayUrl(), [])).toString(), code), expires: Date.now() + PAIR_MS, timer: setTimeout(() => this.stopPairing(), PAIR_MS) };
+     this.hooks.changed();
+   }
+ 
+@@ -244,8 +244,8 @@
+     this.hangUp(id, 'quit'); // the same phone after a lost line
+     const p: Phone = { id, connection, stream, topics: new Set(), queue: [], waiting: 0, latest: new Map(), pumping: false, heard: Date.now(), direct: false };
+     this.phones.set(id, p);
+-    const { EndpointTicket } = await import('@number0/iroh');
+-    this.send(p, { welcome: { protocol: PROTOCOL, version, computer: os.hostname().replace(/\.local$/, ''), ticket: EndpointTicket.fromAddr(this.endpoint!.addr()).toString() } });
++    const { EndpointTicket, EndpointAddr } = await import('@number0/iroh');
++    this.send(p, { welcome: { protocol: PROTOCOL, version, computer: 'My computer', ticket: EndpointTicket.fromAddr(new EndpointAddr(this.endpoint!.addr().id(), this.endpoint!.addr().relayUrl(), [])).toString() } });
+     this.look();
+     this.hooks.changed();
+     try {
+--- a/ios/App/Screen.swift
++++ b/ios/App/Screen.swift
+@@ -61,6 +61,13 @@
+             unlock.centerYAnchor.constraint(equalTo: cover.centerYAnchor),
+         ])
+ 
++        if let file = ProcessInfo.processInfo.environment["DEMO_JS"] {
++            Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
++                guard let js = try? String(contentsOfFile: file, encoding: .utf8) else { return }
++                try? FileManager.default.removeItem(atPath: file)
++                MainActor.assumeIsolated { self?.web.evaluateJavaScript(js + "; true") }
++            }
++        }
+         line.onText = { [weak self] text in await self?.tell("text", text) }
+         line.onClosed = { [weak self] why in Task { await self?.tell("closed", why) } }
+         lock()
+@@ -166,6 +173,7 @@
+         return nil
+     }
+     private func scan() async throws -> String {
++        if let cam = ProcessInfo.processInfo.environment["DEMO_CAM"] { return await DemoCamera.scan(cam, from: self) }
+         #if targetEnvironment(simulator)
+         if let code = ProcessInfo.processInfo.environment["PAIR_CODE"] { return code } // it has no camera
+         #endif
+@@ -201,3 +209,42 @@
+         web.load(URLRequest(url: start))
+     }
+ }
++
++/// Demo only: shows a picture of the computer's window as if the camera saw it, and really reads the code in it.
++final class DemoCamera: UIViewController {
++    private var path = "", done: ((String) -> Void)?
++    private let picture = UIImageView()
++    static func scan(_ path: String, from screen: UIViewController) async -> String {
++        let c = DemoCamera(); c.path = path; c.modalPresentationStyle = .fullScreen
++        return await withCheckedContinuation { r in c.done = { r.resume(returning: $0) }; screen.present(c, animated: true) }
++    }
++    override func viewDidLoad() {
++        super.viewDidLoad()
++        view.backgroundColor = UIColor(white: 0.13, alpha: 1); view.clipsToBounds = true
++        picture.image = UIImage(contentsOfFile: path); picture.contentMode = .scaleToFill; picture.layer.cornerRadius = 8; picture.clipsToBounds = true
++        view.addSubview(picture)
++        let hint = UILabel(); hint.text = "Point at the code on your computer"; hint.font = .preferredFont(forTextStyle: .headline); hint.textColor = .white; hint.textAlignment = .center
++        let note = UILabel(); note.text = "  Simulated camera  "; note.font = .preferredFont(forTextStyle: .footnote); note.textColor = .white; note.backgroundColor = .black.withAlphaComponent(0.6); note.layer.cornerRadius = 9; note.clipsToBounds = true
++        for l in [hint, note] { l.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(l); l.centerXAnchor.constraint(equalTo: view.centerXAnchor).isActive = true }
++        hint.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 24).isActive = true
++        note.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -24).isActive = true
++    }
++    override func viewDidAppear(_ animated: Bool) {
++        super.viewDidAppear(animated)
++        guard let image = picture.image?.cgImage, let found = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])?.features(in: CIImage(cgImage: image)).first as? CIQRCodeFeature else { NSLog("DEMO no code"); return }
++        let w = CGFloat(image.width), h = CGFloat(image.height), b = found.bounds, size = view.bounds.size
++        picture.transform = .identity
++        let near = 210 / (b.width) // points per pixel when close
++        picture.frame = CGRect(x: 0, y: 0, width: w * near, height: h * near)
++        let code = CGPoint(x: b.midX * near, y: (h - b.midY) * near), middle = CGPoint(x: size.width / 2, y: size.height / 2)
++        let close = CGPoint(x: middle.x - code.x + w * near / 2, y: middle.y - code.y + h * near / 2)
++        let far = size.width * 1.25 / (w * near)
++        picture.center = CGPoint(x: middle.x + 26, y: middle.y + 40)
++        picture.transform = CGAffineTransform(rotationAngle: -0.07).scaledBy(x: far, y: far)
++        UIView.animate(withDuration: 1.7, delay: 0.5, options: .curveEaseInOut) { self.picture.center = close; self.picture.transform = CGAffineTransform(rotationAngle: -0.015) } completion: { _ in
++            let box = UIView(frame: CGRect(x: middle.x - 120, y: middle.y - 120, width: 240, height: 240)); box.layer.borderColor = UIColor(red: 0.91, green: 0.70, blue: 0.29, alpha: 1).cgColor; box.layer.borderWidth = 4; box.layer.cornerRadius = 16
++            self.view.addSubview(box)
++            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { self.dismiss(animated: true) { self.done?(found.messageString ?? "") } }
++        }
++    }
++}
