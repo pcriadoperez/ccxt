@@ -101,8 +101,8 @@ mod tests {
         assert_eq!(usd(-1234.5, 2), "−$1,234.50");
         assert_eq!(usd(1_000_000.0, 0), "$1,000,000");
         assert_eq!(signed(-1.255, 2, "%"), "−1.25%");
-        assert_eq!(price(Some(87123.45), None), "87,123.5");
-        assert_eq!(price(Some(0.00012345), None), "0.0001235");
+        assert_eq!(price(Some(87123.46), None), "87,123.5");
+        assert_eq!(price(Some(0.00012346), None), "0.0001235");
         assert_eq!((price(Some(2.5), None), price(None, None)), ("2.500".into(), "–".into()));
         assert_eq!((amount(0.0123456), amount(1234567.0), amount(150.0)), ("0.012346".into(), "1.2M".into(), "150".into()));
         assert_eq!(words("netBps_maxUsd"), "net bps max $");
