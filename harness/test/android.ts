@@ -27,7 +27,12 @@ const find = (text: string) => {
   return box && [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2].map((v) => String(Math.round(v)));
 };
 const see = async (text: string, ms = 40_000) => { let at: string[] | undefined; await until(() => (at = find(text)), `"${text}" on the screen`, ms); return at!; };
-const tap = async (text: string) => { adb('shell', 'input', 'tap', ...(await see(text))); };
+/** The page moves while the keyboard comes and goes, so this waits until the thing stands still. */
+const tap = async (text: string) => {
+  let last = await see(text);
+  for (;;) { await wait(300); const now = await see(text); if (String(now) === String(last)) break; last = now; }
+  adb('shell', 'input', 'tap', ...last);
+};
 const launch = () => adb('shell', 'am', 'start', '-W', '-n', `${id}/.Main`);
 
 const model = await mockModel({ 'from the phone': [{ text: 'And this one too.' }], 'hello from the computer': [{ text: 'Hello. This answer appears on the computer and on the phone.' }] });
