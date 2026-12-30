@@ -1726,6 +1726,44 @@ export default class krakenfutures extends krakenfuturesRest {
         return messageHash;
     }
 
+    /**
+     * @ignore
+     * @method
+     * @name krakenfutures#rejectRefusedMarket
+     * @description rejects the calls that wait for a refused market and forgets their subscriptions, so that the next call subscribes again
+     * @param {Client} client the websocket client
+     * @param {string} marketId the market id that the exchange refused
+     * @param {object} error the error to reject with
+     * @returns {bool} true if something was waiting for or subscribed to that market
+     */
+    rejectRefusedMarket (client: Client, marketId: string, error: any): boolean {
+        const symbol = this.safeSymbol (marketId);
+        const subscriptionsByHash: Dict = client.subscriptions;
+        const subscriptionHashes = Object.keys (subscriptionsByHash);
+        let found = false;
+        for (let i = 0; i < subscriptionHashes.length; i++) {
+            const subscriptionHash = subscriptionHashes[i];
+            const delimited = subscriptionHash + ':';
+            if ((delimited.indexOf (':' + symbol + ':') >= 0) || (delimited.indexOf (':' + marketId + ':') >= 0)) {
+                found = true;
+                if (subscriptionHash in client.subscriptions) {
+                    delete client.subscriptions[subscriptionHash];
+                }
+            }
+        }
+        // only waiting calls are rejected, an error for any other hash would be kept and fail the retry
+        const messageHashes = this.findMessageHashes (client, '');
+        for (let i = 0; i < messageHashes.length; i++) {
+            const messageHash = this.safeString (messageHashes, i, '');
+            const delimitedHash = messageHash + ':';
+            if ((delimitedHash.indexOf (':' + symbol + ':') >= 0) || (delimitedHash.indexOf (':' + marketId + ':') >= 0)) {
+                found = true;
+                client.reject (error, messageHash);
+            }
+        }
+        return found;
+    }
+
     handleErrorMessage (client: Client, message: Dict): boolean {
         //
         //    {
@@ -1735,6 +1773,10 @@ export default class krakenfutures extends krakenfuturesRest {
         //    {
         //        event: 'alert',
         //        message: 'Already subscribed to feed, re-requesting'
+        //    }
+        //    {
+        //        event: 'alert',
+        //        message: "Couldn't subscribe to invalid product `PF_NOPE`"
         //    }
         //
         const errMsg = this.safeString (message, 'message', '');
@@ -1749,7 +1791,17 @@ export default class krakenfutures extends krakenfuturesRest {
         try {
             throw new ExchangeError (this.id + ' ' + errMsg);
         } catch (error) {
-            client.reject (error);
+            let found = false;
+            if (errMsg.indexOf ('invalid product') >= 0) {
+                const parts = errMsg.split ('`');
+                const marketId = this.safeString (parts, 1);
+                if (marketId !== undefined) {
+                    found = this.rejectRefusedMarket (client, marketId, error);
+                }
+            }
+            if (!found) {
+                client.reject (error);
+            }
             return false;
         }
     }
