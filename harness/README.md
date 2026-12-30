@@ -52,7 +52,7 @@ The AI works the same chart. With every message it gets your drawings with their
 - **Pairing.** The code works once, for five minutes, and five wrong tries end it. After that the computer accepts only the phone's own key, which stays in the iPhone's Keychain. The computer announces each new phone and lists them all, and Remove cuts one off at once. A phone unused for 30 days has to pair again.
 - **What a phone may do** is a list in `src/engine/remote.ts`. Keys, account limits, AI providers, connectors and other phones can only be changed on the computer, and the phone never receives keys. The app asks for Face ID when it opens, and again before an order, an approval, resuming or starting a strategy when a real-money account is connected. Halting never asks.
 - **When the line drops**, the phone says so and connects again by itself. An order that was under way is never sent twice.
-- To build it: `npm run ios` on a Mac with Xcode 16 or later, choose your team under Signing, and run it on your iPhone.
+- To build it: `npm run ios` on a Mac with Xcode 16 or later, choose your team under Signing, and run it on your iPhone (iOS 17.5 or later).
 
 **Telegram.** The same page connects a Telegram bot that you create yourself. The app sends its alerts there, and asks for approvals with Approve and Decline buttons. It fetches the answers from Telegram, so nothing on your computer is open to the internet. The bot obeys one Telegram account, the one that sent the pairing code. An approval that nobody answers within 10 minutes is declined, also when the computer slept in between, and limits are checked again after you approve. The text of alerts and approvals passes through Telegram. Exchange keys do not.
 
