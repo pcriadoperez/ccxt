@@ -11,6 +11,10 @@ val copyUi by tasks.registering(Sync::class) {
     into(layout.buildDirectory.dir("ui"))
 }
 
+/** The release workflow picks the version. Otherwise it is the desktop app's. 1.2.3 becomes 1002003, because Android only updates to a higher number. */
+val release = System.getenv("RELEASE_VERSION")?.ifEmpty { null }
+    ?: Regex("\"version\": \"([^\"]+)\"").find(rootDir.resolve("../package.json").readText())!!.groupValues[1]
+
 android {
     namespace = "com.ccxt.phone"
     compileSdk = 36
@@ -18,8 +22,8 @@ android {
         applicationId = "com.ccxt.phone"
         minSdk = 30
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = release.split(".").fold(0) { n, part -> n * 1000 + part.toInt() }
+        versionName = release
         // Phones, and the emulator.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
