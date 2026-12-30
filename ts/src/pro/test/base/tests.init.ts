@@ -9,6 +9,7 @@ import testWsClientThrottleWiring from "./test.clientThrottleWiring.js";
 import testBingxOrderFreshness from "./test.bingxOrderFreshness.js";
 import testHyperliquidPendingUnsubscribe from "./test.pendingUnsubscribe.hyperliquid.js";
 import testHyperliquidUncorrelatedError from "./test.uncorrelatedError.hyperliquid.js";
+import testSnapshotFailure from "./test.snapshotFailure.js";
 
 async function testBaseWs () {
     testWsOrderBook ();
@@ -22,6 +23,7 @@ async function testBaseWs () {
     await testWsClientThrottleWiring ();
     await testHyperliquidPendingUnsubscribe ();
     await testHyperliquidUncorrelatedError ();
+    await testSnapshotFailure ();
 }
 
 export default testBaseWs;

@@ -911,18 +911,25 @@ export default class polymarket extends polymarketRest {
     }
 
     async loadPositionsSnapshot (client: Client, messageHash: string): Promise<void> {
-        const positions: Position[] = await this.fetchPositions ();
-        this.positions = new ArrayCacheBySymbolBySide ();
-        const cache = this.positions;
-        for (let i = 0; i < positions.length; i++) {
-            cache.append (positions[i]);
+        try {
+            const positions: Position[] = await this.fetchPositions ();
+            this.positions = new ArrayCacheBySymbolBySide ();
+            const cache = this.positions;
+            for (let i = 0; i < positions.length; i++) {
+                cache.append (positions[i]);
+            }
+            // don't remove the future from the .futures cache
+            if (messageHash in client.futures) {
+                const future = client.futures[messageHash];
+                future.resolve (cache);
+            }
+            client.resolve (cache, 'positions');
+        } catch (e) {
+            // without this the watchers would wait forever, the next call tries again
+            if (messageHash in client.futures) {
+                client.reject (e, messageHash);
+            }
         }
-        // don't remove the future from the .futures cache
-        if (messageHash in client.futures) {
-            const future = client.futures[messageHash];
-            future.resolve (cache);
-        }
-        client.resolve (cache, 'positions');
     }
 
     /**
@@ -967,14 +974,21 @@ export default class polymarket extends polymarketRest {
     }
 
     async loadBalanceSnapshot (client: Client, messageHash: string): Promise<void> {
-        const balance = await this.fetchBalance ();
-        this.balance = this.extend (this.balance, balance);
-        // don't remove the future from the .futures cache
-        if (messageHash in client.futures) {
-            const future = client.futures[messageHash];
-            future.resolve (this.balance);
+        try {
+            const balance = await this.fetchBalance ();
+            this.balance = this.extend (this.balance, balance);
+            // don't remove the future from the .futures cache
+            if (messageHash in client.futures) {
+                const future = client.futures[messageHash];
+                future.resolve (this.balance);
+            }
+            client.resolve (this.balance, 'balance');
+        } catch (e) {
+            // without this the watchers would wait forever, the next call tries again
+            if (messageHash in client.futures) {
+                client.reject (e, messageHash);
+            }
         }
-        client.resolve (this.balance, 'balance');
     }
 
     handlePortfolio (client: Client, message: Dict): void {

@@ -805,18 +805,25 @@ export default class toobit extends toobitRest {
     }
 
     async loadBalanceSnapshot (client: Client, messageHash: string, marketType: Str): Promise<void> {
-        const response = await this.fetchBalance ({ 'type': marketType });
-        let type: Str = 'contract';
-        if (marketType === 'spot') {
-            type = 'spot';
-        }
-        this.balance[type] = this.extend (response, this.safeDict (this.balance, type, {}));
-        // don't remove the future from the .futures cache
-        if (messageHash in client.futures) {
-            const future = client.futures[messageHash];
-            future.resolve ();
-            client.resolve (this.balance[type], type + ':fetchBalanceSnapshot');
-            client.resolve (this.balance[type], type + ':balance'); // we should also resolve right away after snapshot, so user doesn't double-fetch balance
+        try {
+            const response = await this.fetchBalance ({ 'type': marketType });
+            let type: Str = 'contract';
+            if (marketType === 'spot') {
+                type = 'spot';
+            }
+            this.balance[type] = this.extend (response, this.safeDict (this.balance, type, {}));
+            // don't remove the future from the .futures cache
+            if (messageHash in client.futures) {
+                const future = client.futures[messageHash];
+                future.resolve ();
+                client.resolve (this.balance[type], type + ':fetchBalanceSnapshot');
+                client.resolve (this.balance[type], type + ':balance'); // we should also resolve right away after snapshot, so user doesn't double-fetch balance
+            }
+        } catch (e) {
+            // without this the watchers would wait forever, the next call tries again
+            if (messageHash in client.futures) {
+                client.reject (e, messageHash);
+            }
         }
     }
 
@@ -1091,21 +1098,28 @@ export default class toobit extends toobitRest {
     }
 
     async loadPositionsSnapshot (client: Client, messageHash: string, type: string): Promise<void> {
-        const params: Dict = {
-            'type': type,
-        };
-        const positions: Position[] = await this.fetchPositions (undefined, params);
-        this.positionsByType[type] = new ArrayCacheBySymbolBySide ();
-        const cache = this.positionsByType[type];
-        for (let i = 0; i < positions.length; i++) {
-            const position = positions[i];
-            cache.append (position);
-        }
-        // don't remove the future from the .futures cache
-        if (messageHash in client.futures) {
-            const future = client.futures[messageHash];
-            future.resolve (cache);
-            client.resolve (cache, type + ':positions');
+        try {
+            const params: Dict = {
+                'type': type,
+            };
+            const positions: Position[] = await this.fetchPositions (undefined, params);
+            this.positionsByType[type] = new ArrayCacheBySymbolBySide ();
+            const cache = this.positionsByType[type];
+            for (let i = 0; i < positions.length; i++) {
+                const position = positions[i];
+                cache.append (position);
+            }
+            // don't remove the future from the .futures cache
+            if (messageHash in client.futures) {
+                const future = client.futures[messageHash];
+                future.resolve (cache);
+                client.resolve (cache, type + ':positions');
+            }
+        } catch (e) {
+            // without this the watchers would wait forever, the next call tries again
+            if (messageHash in client.futures) {
+                client.reject (e, messageHash);
+            }
         }
     }
 

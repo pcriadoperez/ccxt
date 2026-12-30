@@ -1697,21 +1697,28 @@ export default class gate extends gateRest {
     }
 
     async loadPositionsSnapshot (client: Client, messageHash: string, type: string): Promise<void> {
-        const positions: Position[] = await this.fetchPositions (undefined, { 'type': type });
-        const cache = new ArrayCacheBySymbolBySide ();
-        this.positionsByType[type] = cache;
-        for (let i = 0; i < positions.length; i++) {
-            const position = positions[i];
-            const contracts = this.safeNumber (position, 'contracts', 0);
-            if ((contracts !== undefined) && (contracts > 0)) {
-                cache.append (position);
+        try {
+            const positions: Position[] = await this.fetchPositions (undefined, { 'type': type });
+            const cache = new ArrayCacheBySymbolBySide ();
+            this.positionsByType[type] = cache;
+            for (let i = 0; i < positions.length; i++) {
+                const position = positions[i];
+                const contracts = this.safeNumber (position, 'contracts', 0);
+                if ((contracts !== undefined) && (contracts > 0)) {
+                    cache.append (position);
+                }
             }
-        }
-        // don't remove the future from the .futures cache
-        if (messageHash in client.futures) {
-            const future = client.futures[messageHash];
-            future.resolve (cache);
-            client.resolve (cache, type + ':position');
+            // don't remove the future from the .futures cache
+            if (messageHash in client.futures) {
+                const future = client.futures[messageHash];
+                future.resolve (cache);
+                client.resolve (cache, type + ':position');
+            }
+        } catch (e) {
+            // without this the watchers would wait forever, the next call tries again
+            if (messageHash in client.futures) {
+                client.reject (e, messageHash);
+            }
         }
     }
 

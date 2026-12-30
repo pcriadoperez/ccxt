@@ -710,39 +710,43 @@ export default class poloniex extends poloniexRest {
     }
 
     async loadBalanceSnapshot (client: Client, messageHash: string, type: string): Promise<void> {
-        const response: Dict = await this.fetchBalance ();
-        // merge the snapshot into the existing balance object per currency so
-        // the object keeps its identity and deltas that arrived while the
-        // snapshot was in flight are not overwritten; the free/used/total
-        // aggregates are rebuilt from the merged currencies by safeBalance
-        const hadInfo = ('info' in this.balance);
-        const reserved = [ 'timestamp', 'datetime', 'free', 'used', 'total' ];
-        const keys = Object.keys (response);
-        for (let i = 0; i < keys.length; i++) {
-            const key = keys[i];
-            if (this.inArray (key, reserved)) {
-                continue;
+        try {
+            const response: Dict = await this.fetchBalance ();
+            // merge the snapshot into the existing balance object per currency so
+            // the object keeps its identity and deltas that arrived while the
+            // snapshot was in flight are not overwritten; the free/used/total
+            // aggregates are rebuilt from the merged currencies by safeBalance
+            const hadInfo = ('info' in this.balance);
+            const reserved = [ 'timestamp', 'datetime', 'free', 'used', 'total' ];
+            const keys = Object.keys (response);
+            for (let i = 0; i < keys.length; i++) {
+                const key = keys[i];
+                if (!this.inArray (key, reserved) && !(key in this.balance)) {
+                    this.balance[key] = response[key];
+                }
             }
-            if (!(key in this.balance)) {
-                this.balance[key] = response[key];
+            if (!hadInfo) {
+                const snapshotTimestamp = this.safeInteger (response, 'timestamp');
+                if (snapshotTimestamp !== undefined) {
+                    this.balance['timestamp'] = snapshotTimestamp;
+                }
+                const snapshotDatetime = this.safeString (response, 'datetime');
+                if (snapshotDatetime !== undefined) {
+                    this.balance['datetime'] = snapshotDatetime;
+                }
             }
-        }
-        if (!hadInfo) {
-            const snapshotTimestamp = this.safeInteger (response, 'timestamp');
-            if (snapshotTimestamp !== undefined) {
-                this.balance['timestamp'] = snapshotTimestamp;
+            this.balance = this.safeBalance (this.balance);
+            // don't remove the future from the .futures cache
+            if (messageHash in client.futures) {
+                const future = client.futures[messageHash];
+                future.resolve ();
+                client.resolve (this.balance, type);
             }
-            const snapshotDatetime = this.safeString (response, 'datetime');
-            if (snapshotDatetime !== undefined) {
-                this.balance['datetime'] = snapshotDatetime;
+        } catch (e) {
+            // without this the watchers would wait forever, the next call tries again
+            if (messageHash in client.futures) {
+                client.reject (e, messageHash);
             }
-        }
-        this.balance = this.safeBalance (this.balance);
-        // don't remove the future from the .futures cache
-        if (messageHash in client.futures) {
-            const future = client.futures[messageHash];
-            future.resolve ();
-            client.resolve (this.balance, type);
         }
     }
 

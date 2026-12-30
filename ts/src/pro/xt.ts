@@ -784,21 +784,28 @@ export default class xt extends xtRest {
     }
 
     async loadPositionsSnapshot (client: Client, messageHash: string): Promise<void> {
-        const positions: Position[] = await this.fetchPositions ();
-        this.positions = new ArrayCacheBySymbolBySide ();
-        const cache = this.positions;
-        for (let i = 0; i < positions.length; i++) {
-            const position = positions[i];
-            const contracts = this.safeNumber (position, 'contracts', 0);
-            if ((contracts !== undefined) && (contracts > 0)) {
-                cache.append (position);
+        try {
+            const positions: Position[] = await this.fetchPositions ();
+            this.positions = new ArrayCacheBySymbolBySide ();
+            const cache = this.positions;
+            for (let i = 0; i < positions.length; i++) {
+                const position = positions[i];
+                const contracts = this.safeNumber (position, 'contracts', 0);
+                if ((contracts !== undefined) && (contracts > 0)) {
+                    cache.append (position);
+                }
             }
-        }
-        // don't remove the future from the .futures cache
-        if (messageHash in client.futures) {
-            const future = client.futures[messageHash];
-            future.resolve (cache);
-            client.resolve (cache, 'position::contract');
+            // don't remove the future from the .futures cache
+            if (messageHash in client.futures) {
+                const future = client.futures[messageHash];
+                future.resolve (cache);
+                client.resolve (cache, 'position::contract');
+            }
+        } catch (e) {
+            // without this the watchers would wait forever, the next call tries again
+            if (messageHash in client.futures) {
+                client.reject (e, messageHash);
+            }
         }
     }
 

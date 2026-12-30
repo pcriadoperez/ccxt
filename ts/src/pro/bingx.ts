@@ -1218,13 +1218,20 @@ export default class bingx extends bingxRest {
     }
 
     async loadBalanceSnapshot (client: Client, messageHash: string, type: string, subType: Str): Promise<void> {
-        const response = await this.fetchBalance ({ 'type': type, 'subType': subType });
-        this.balance[type] = this.extend (response, this.safeDict (this.balance, type, {}));
-        // don't remove the future from the .futures cache
-        if (messageHash in client.futures) {
-            const future = client.futures[messageHash];
-            future.resolve ();
-            client.resolve (this.balance[type], type + ':balance');
+        try {
+            const response = await this.fetchBalance ({ 'type': type, 'subType': subType });
+            this.balance[type] = this.extend (response, this.safeDict (this.balance, type, {}));
+            // don't remove the future from the .futures cache
+            if (messageHash in client.futures) {
+                const future = client.futures[messageHash];
+                future.resolve ();
+                client.resolve (this.balance[type], type + ':balance');
+            }
+        } catch (e) {
+            // without this the watchers would wait forever, the next call tries again
+            if (messageHash in client.futures) {
+                client.reject (e, messageHash);
+            }
         }
     }
 
@@ -1307,21 +1314,28 @@ export default class bingx extends bingxRest {
     }
 
     async loadPositionsSnapshot (client: Client, messageHash: string, type: string): Promise<void> {
-        const positions: Position[] = await this.fetchPositions (undefined, { 'type': type, 'subType': 'linear' });
-        this.positions = new ArrayCacheBySymbolBySide ();
-        const cache = this.positions;
-        for (let i = 0; i < positions.length; i++) {
-            const position = positions[i];
-            const contracts = this.safeNumber (position, 'contracts', 0);
-            if ((contracts !== undefined) && (contracts > 0)) {
-                cache.append (position);
+        try {
+            const positions: Position[] = await this.fetchPositions (undefined, { 'type': type, 'subType': 'linear' });
+            this.positions = new ArrayCacheBySymbolBySide ();
+            const cache = this.positions;
+            for (let i = 0; i < positions.length; i++) {
+                const position = positions[i];
+                const contracts = this.safeNumber (position, 'contracts', 0);
+                if ((contracts !== undefined) && (contracts > 0)) {
+                    cache.append (position);
+                }
             }
-        }
-        // don't remove the future from the .futures cache
-        if (messageHash in client.futures) {
-            const future = client.futures[messageHash];
-            future.resolve (cache);
-            client.resolve (cache, 'swap:positions');
+            // don't remove the future from the .futures cache
+            if (messageHash in client.futures) {
+                const future = client.futures[messageHash];
+                future.resolve (cache);
+                client.resolve (cache, 'swap:positions');
+            }
+        } catch (e) {
+            // without this the watchers would wait forever, the next call tries again
+            if (messageHash in client.futures) {
+                client.reject (e, messageHash);
+            }
         }
     }
 

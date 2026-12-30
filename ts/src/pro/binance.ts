@@ -3426,19 +3426,26 @@ export default class binance extends binanceRest {
     }
 
     async loadBalanceSnapshot (client: Client, messageHash: string, type: string, isPortfolioMargin: boolean): Promise<void> {
-        const params: Dict = {
-            'type': type,
-        };
-        if (isPortfolioMargin) {
-            params['portfolioMargin'] = true;
-        }
-        const response = await this.fetchBalance (params);
-        this.balance[type] = this.extend (response, this.safeDict (this.balance, type, {}));
-        // don't remove the future from the .futures cache
-        if (messageHash in client.futures) {
-            const future = client.futures[messageHash];
-            future.resolve ();
-            client.resolve (this.safeDict (this.balance, type), type + ':balance');
+        try {
+            const params: Dict = {
+                'type': type,
+            };
+            if (isPortfolioMargin) {
+                params['portfolioMargin'] = true;
+            }
+            const response = await this.fetchBalance (params);
+            this.balance[type] = this.extend (response, this.safeDict (this.balance, type, {}));
+            // don't remove the future from the .futures cache
+            if (messageHash in client.futures) {
+                const future = client.futures[messageHash];
+                future.resolve ();
+                client.resolve (this.safeDict (this.balance, type), type + ':balance');
+            }
+        } catch (e) {
+            // without this the watchers would wait forever, the next call tries again
+            if (messageHash in client.futures) {
+                client.reject (e, messageHash);
+            }
         }
     }
 
@@ -5302,37 +5309,44 @@ export default class binance extends binanceRest {
     }
 
     async loadPositionsSnapshot (client: Client, messageHash: string, type: string, isPortfolioMargin: boolean): Promise<void> {
-        const params: Dict = {
-            'type': type,
-        };
-        if (isPortfolioMargin) {
-            params['portfolioMargin'] = true;
-        }
-        const positions: Position[] = await this.fetchPositions (undefined, params);
-        // the client may have been replaced by a reconnect while the
-        // snapshot was in flight: a stale snapshot must not overwrite
-        // the fresh one loaded for the new client
-        if (!(client.url in this.clients)) {
-            return;
-        }
-        const currentClient = this.clients[client.url];
-        if (currentClient !== client) {
-            return;
-        }
-        const cache = new ArrayCacheBySymbolBySide ();
-        this.positionsByType[type] = cache;
-        for (let i = 0; i < positions.length; i++) {
-            const position = positions[i];
-            const contracts = this.safeNumber (position, 'contracts', 0);
-            if ((contracts !== undefined) && (contracts > 0)) {
-                cache.append (position);
+        try {
+            const params: Dict = {
+                'type': type,
+            };
+            if (isPortfolioMargin) {
+                params['portfolioMargin'] = true;
             }
-        }
-        // don't remove the future from the .futures cache
-        if (messageHash in client.futures) {
-            const future = client.futures[messageHash];
-            future.resolve (cache);
-            client.resolve (cache, type + ':position');
+            const positions: Position[] = await this.fetchPositions (undefined, params);
+            // the client may have been replaced by a reconnect while the
+            // snapshot was in flight: a stale snapshot must not overwrite
+            // the fresh one loaded for the new client
+            if (!(client.url in this.clients)) {
+                return;
+            }
+            const currentClient = this.clients[client.url];
+            if (currentClient !== client) {
+                return;
+            }
+            const cache = new ArrayCacheBySymbolBySide ();
+            this.positionsByType[type] = cache;
+            for (let i = 0; i < positions.length; i++) {
+                const position = positions[i];
+                const contracts = this.safeNumber (position, 'contracts', 0);
+                if ((contracts !== undefined) && (contracts > 0)) {
+                    cache.append (position);
+                }
+            }
+            // don't remove the future from the .futures cache
+            if (messageHash in client.futures) {
+                const future = client.futures[messageHash];
+                future.resolve (cache);
+                client.resolve (cache, type + ':position');
+            }
+        } catch (e) {
+            // without this the watchers would wait forever, the next call tries again
+            if (messageHash in client.futures) {
+                client.reject (e, messageHash);
+            }
         }
     }
 

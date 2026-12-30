@@ -790,19 +790,26 @@ export default class hashkey extends hashkeyRest {
     }
 
     async loadBalanceSnapshot (client: Client, messageHash: string, type: string): Promise<void> {
-        const response = await this.fetchBalance ({ 'type': type });
-        const balance = this.extend (response, this.safeDict (this.balance, type, {}));
-        this.balance[type] = balance;
-        if (messageHash in client.futures) {
-            // Rust stores a handle that must be settled by hash. Keep native futures cached after resolving them.
-            const handle = this.safeDict (client.futures, messageHash);
-            if ((handle !== undefined) && !('resolve' in handle)) {
-                client.resolve (undefined, messageHash);
-            } else {
-                const future = client.reusableFuture (messageHash);
-                future.resolve (undefined);
+        try {
+            const response = await this.fetchBalance ({ 'type': type });
+            const balance = this.extend (response, this.safeDict (this.balance, type, {}));
+            this.balance[type] = balance;
+            if (messageHash in client.futures) {
+                // Rust stores a handle that must be settled by hash. Keep native futures cached after resolving them.
+                const handle = this.safeDict (client.futures, messageHash);
+                if ((handle !== undefined) && !('resolve' in handle)) {
+                    client.resolve (undefined, messageHash);
+                } else {
+                    const future = client.reusableFuture (messageHash);
+                    future.resolve (undefined);
+                }
+                client.resolve (balance, 'balance:' + type);
             }
-            client.resolve (balance, 'balance:' + type);
+        } catch (e) {
+            // without this the watchers would wait forever, the next call tries again
+            if (messageHash in client.futures) {
+                client.reject (e, messageHash);
+            }
         }
     }
 

@@ -1650,22 +1650,29 @@ export default class bybit extends bybitRest {
     }
 
     async loadPositionsSnapshot (client: Client, messageHash: string): Promise<void> {
-        // as only one ws channel gives positions for all types, for snapshot must load all positions
-        const linearPositions: Position[] = await this.fetchPositions (undefined, { 'type': 'swap', 'subType': 'linear' });
-        const inversePositions: Position[] = await this.fetchPositions (undefined, { 'type': 'swap', 'subType': 'inverse' });
-        this.positions = new ArrayCacheBySymbolBySide ();
-        const cache = this.positions;
-        for (let i = 0; i < linearPositions.length; i++) {
-            cache.append (linearPositions[i]);
-        }
-        for (let i = 0; i < inversePositions.length; i++) {
-            cache.append (inversePositions[i]);
-        }
-        // don't remove the future from the .futures cache
-        if (messageHash in client.futures) {
-            const future = client.futures[messageHash];
-            future.resolve (cache);
-            client.resolve (cache, 'position');
+        try {
+            // as only one ws channel gives positions for all types, for snapshot must load all positions
+            const linearPositions: Position[] = await this.fetchPositions (undefined, { 'type': 'swap', 'subType': 'linear' });
+            const inversePositions: Position[] = await this.fetchPositions (undefined, { 'type': 'swap', 'subType': 'inverse' });
+            this.positions = new ArrayCacheBySymbolBySide ();
+            const cache = this.positions;
+            for (let i = 0; i < linearPositions.length; i++) {
+                cache.append (linearPositions[i]);
+            }
+            for (let i = 0; i < inversePositions.length; i++) {
+                cache.append (inversePositions[i]);
+            }
+            // don't remove the future from the .futures cache
+            if (messageHash in client.futures) {
+                const future = client.futures[messageHash];
+                future.resolve (cache);
+                client.resolve (cache, 'position');
+            }
+        } catch (e) {
+            // without this the watchers would wait forever, the next call tries again
+            if (messageHash in client.futures) {
+                client.reject (e, messageHash);
+            }
         }
     }
 

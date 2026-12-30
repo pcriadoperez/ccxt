@@ -1101,20 +1101,27 @@ export default class modetrade extends modetradeRest {
     }
 
     async loadPositionsSnapshot (client: Client, messageHash: string): Promise<void> {
-        const positions: Position[] = await this.fetchPositions ();
-        this.positions = new ArrayCacheBySymbolBySide ();
-        const cache = this.positions;
-        for (let i = 0; i < positions.length; i++) {
-            const position = positions[i];
-            const contracts = this.safeString (position, 'contracts', '0');
-            if (Precise.stringGt (contracts, '0')) {
-                cache.append (position);
+        try {
+            const positions: Position[] = await this.fetchPositions ();
+            this.positions = new ArrayCacheBySymbolBySide ();
+            const cache = this.positions;
+            for (let i = 0; i < positions.length; i++) {
+                const position = positions[i];
+                const contracts = this.safeString (position, 'contracts', '0');
+                if (Precise.stringGt (contracts, '0')) {
+                    cache.append (position);
+                }
             }
-        }
-        // don't remove the future from the .futures cache
-        if (messageHash in client.futures) {
-            client.reusableFuture (messageHash).resolve (cache);
-            client.resolve (cache, 'positions');
+            // don't remove the future from the .futures cache
+            if (messageHash in client.futures) {
+                client.reusableFuture (messageHash).resolve (cache);
+                client.resolve (cache, 'positions');
+            }
+        } catch (e) {
+            // without this the watchers would wait forever, the next call tries again
+            if (messageHash in client.futures) {
+                client.reject (e, messageHash);
+            }
         }
     }
 

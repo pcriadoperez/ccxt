@@ -2751,18 +2751,25 @@ export default class kucoin extends kucoinRest {
     }
 
     async loadBalanceSnapshot (client: Client, messageHash: string, type: string): Promise<void> {
-        const uta = (type === 'unified');
-        const params: Dict = {
-            'type': type,
-            'uta': uta,
-        };
-        const response = await this.fetchBalance (params);
-        this.balance[type] = this.extend (response, this.safeDict (this.balance, type, {}));
-        // don't remove the future from the .futures cache
-        if (messageHash in client.futures) {
-            const future = client.futures[messageHash];
-            future.resolve ();
-            client.resolve (this.balance[type], type + ':balance');
+        try {
+            const uta = (type === 'unified');
+            const params: Dict = {
+                'type': type,
+                'uta': uta,
+            };
+            const response = await this.fetchBalance (params);
+            this.balance[type] = this.extend (response, this.safeDict (this.balance, type, {}));
+            // don't remove the future from the .futures cache
+            if (messageHash in client.futures) {
+                const future = client.futures[messageHash];
+                future.resolve ();
+                client.resolve (this.balance[type], type + ':balance');
+            }
+        } catch (e) {
+            // without this the watchers would wait forever, the next call tries again
+            if (messageHash in client.futures) {
+                client.reject (e, messageHash);
+            }
         }
     }
 
@@ -3032,21 +3039,28 @@ export default class kucoin extends kucoinRest {
     }
 
     async loadPositionsSnapshot (client: Client, messageHash: string, uta: boolean): Promise<void> {
-        const positions: Position[] = await this.fetchPositions (undefined, { 'uta': uta });
-        this.positions = new ArrayCacheBySymbolById ();
-        const cache = this.positions;
-        for (let i = 0; i < positions.length; i++) {
-            const position = positions[i];
-            const contracts = this.safeNumber (position, 'contracts', 0);
-            if ((contracts !== undefined) && (contracts > 0)) {
-                cache.append (position);
+        try {
+            const positions: Position[] = await this.fetchPositions (undefined, { 'uta': uta });
+            this.positions = new ArrayCacheBySymbolById ();
+            const cache = this.positions;
+            for (let i = 0; i < positions.length; i++) {
+                const position = positions[i];
+                const contracts = this.safeNumber (position, 'contracts', 0);
+                if ((contracts !== undefined) && (contracts > 0)) {
+                    cache.append (position);
+                }
             }
-        }
-        // don't remove the future from the .futures cache
-        if (messageHash in client.futures) {
-            const future = client.futures[messageHash];
-            future.resolve (cache);
-            client.resolve (cache, 'positions');
+            // don't remove the future from the .futures cache
+            if (messageHash in client.futures) {
+                const future = client.futures[messageHash];
+                future.resolve (cache);
+                client.resolve (cache, 'positions');
+            }
+        } catch (e) {
+            // without this the watchers would wait forever, the next call tries again
+            if (messageHash in client.futures) {
+                client.reject (e, messageHash);
+            }
         }
     }
 
@@ -3062,15 +3076,22 @@ export default class kucoin extends kucoinRest {
     }
 
     async loadPositionSnapshot (client: Client, messageHash: string, symbol: string): Promise<void> {
-        const position = await this.fetchPosition (symbol);
-        this.positions = new ArrayCacheBySymbolById ();
-        const cache = this.positions;
-        cache.append (position);
-        // don't remove the future from the .futures cache
-        if (messageHash in client.futures) {
-            const future = client.futures[messageHash];
-            future.resolve (cache);
-            client.resolve (position, 'position:' + symbol);
+        try {
+            const position = await this.fetchPosition (symbol);
+            this.positions = new ArrayCacheBySymbolById ();
+            const cache = this.positions;
+            cache.append (position);
+            // don't remove the future from the .futures cache
+            if (messageHash in client.futures) {
+                const future = client.futures[messageHash];
+                future.resolve (cache);
+                client.resolve (position, 'position:' + symbol);
+            }
+        } catch (e) {
+            // without this the watchers would wait forever, the next call tries again
+            if (messageHash in client.futures) {
+                client.reject (e, messageHash);
+            }
         }
     }
 

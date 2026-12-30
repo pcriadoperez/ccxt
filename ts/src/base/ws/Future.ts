@@ -21,6 +21,19 @@ export function Future (): FutureInterface {
     let settledValue = undefined
     let handlers = []
 
+    // a future may be rejected with nobody awaiting it: subscribe() delivers the
+    // settlement through the synchronous side-channel, and a background snapshot
+    // can fail while its watcher does not wait for it. without a native handler
+    // that would crash the process as an unhandled rejection. awaiting the future
+    // still throws
+    let nativeRejectionHandled = false
+    const handleNativeRejection = () => {
+        if (!nativeRejectionHandled) {
+            nativeRejectionHandled = true
+            p.catch (() => {})
+        }
+    }
+
     const notify = () => {
         const currentHandlers = handlers
         handlers = []
@@ -44,6 +57,7 @@ export function Future (): FutureInterface {
     }
 
     p.reject = function _reject (reason) {
+        handleNativeRejection ()
         reject (reason)
         if (settledState === 0) {
             settledState = 2
@@ -52,22 +66,13 @@ export function Future (): FutureInterface {
         }
     }
 
-    // a future observed through subscribe() delivers its settlement through
-    // the synchronous side-channel, not through the native promise - without
-    // a native rejection handler an out-of-band reject() (e.g. client.reject
-    // on exchange.close()) would crash the process as an unhandled rejection
-    let nativeRejectionHandled = false
-
     // Registers synchronous settlement callbacks. Returns an unsubscribe
     // function that detaches the callbacks (mirrors the leak-safety that
     // Unpromise.race used to provide for repeatedly-raced futures).
     // If the future is already settled the matching callback fires
     // synchronously before subscribe() returns.
     p.subscribe = function _subscribe (onFulfil, onReject) {
-        if (!nativeRejectionHandled) {
-            nativeRejectionHandled = true
-            p.catch (() => {})
-        }
+        handleNativeRejection ()
         if (settledState === 1) {
             onFulfil (settledValue)
             return () => {}

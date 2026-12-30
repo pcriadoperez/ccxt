@@ -805,13 +805,20 @@ export default class whitebit extends whitebitRest {
     }
 
     async loadBalanceSnapshot (client: Client, messageHash: string, type: Str, subscriptionHash: string): Promise<void> {
-        const response = await this.fetchBalance ({ 'type': type });
-        this.balance = this.extend (response, this.balance);
-        // don't remove the future from the .futures cache
-        if (messageHash in client.futures) {
-            const future = client.futures[messageHash];
-            future.resolve ();
-            client.resolve (this.balance, subscriptionHash);
+        try {
+            const response = await this.fetchBalance ({ 'type': type });
+            this.balance = this.extend (response, this.balance);
+            // don't remove the future from the .futures cache
+            if (messageHash in client.futures) {
+                const future = client.futures[messageHash];
+                future.resolve ();
+                client.resolve (this.balance, subscriptionHash);
+            }
+        } catch (e) {
+            // without this the watchers would wait forever, the next call tries again
+            if (messageHash in client.futures) {
+                client.reject (e, messageHash);
+            }
         }
     }
 
