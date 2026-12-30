@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <title>CCXT App</title>
 <meta name="claude:search" content="Product website for CCXT App, an open-source trading terminal shared by a person and an AI. Visitors draw on a live demo chart, watch a desk rebuild itself, run a small backtest, steer a computer from a phone and see what leaves the machine. White, black, orange and blue, with interactive demos. Landing page, homepage.">
-<meta name="description" content="An open-source trading terminal for people and AI agents. Draw on the same chart, ask for any desk, test ideas and trade on over 100 exchanges. It runs on your computer.">
+<meta name="description" content="An open-source trading terminal for people and AI agents. Draw on the same chart, ask for any desk, test ideas and trade on over 100 exchanges. It runs on your computer, with Claude, ChatGPT, a local model or any other AI.">
+<meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="media/icon.svg">
@@ -26,7 +27,7 @@
 <header>
   <a class="logo" href="#top"><svg><use href="#i-logo"/></svg>CCXT App</a>
   <nav id="menu" aria-label="Main">
-    <a href="#desks">Desks</a><a href="#lab">Testing</a><a href="#venues">Exchanges</a><a href="#phone">Phone</a><a href="#privacy">Privacy</a>
+    <a href="#harness">How it works</a><a href="#desks">Desks</a><a href="#lab">Testing</a><a href="#venues">Exchanges</a><a href="#phone">Phone</a><a href="#privacy">Privacy</a>
     <a class="git" href="https://github.com/ccxt/ccxt"><svg><use href="#i-git"/></svg>GitHub</a>
   </nav>
   <a class="btn small" href="#download">Download</a>
@@ -38,7 +39,7 @@
   <canvas id="hero-chart" role="img" aria-label="A candle chart you can draw on. An AI cursor answers each line with a target and a stop."></canvas>
   <div id="hero-text">
     <h1>Trade on the same chart as your AI</h1>
-    <p>You draw a line, it answers with a plan. You ask for a desk, it builds one. An open-source trading terminal for people and AI, running on your own computer.</p>
+    <p>You draw a line, it answers with a plan. An open-source trading terminal that runs on your computer, with Claude, ChatGPT, a local model or any other AI.</p>
     <div class="row">
       <button class="btn" type="button" data-main data-get="mac"><span>Download for Mac</span></button>
       <button class="store" type="button" data-get="ios" aria-label="Download on the App Store"><svg><use href="#i-apple"/></svg><span><small>Download on the</small>App Store</span></button>
@@ -53,6 +54,30 @@
     <div id="hero-chips"><button type="button" data-q="find support">Find support</button><button type="button" data-q="draw the trend">Draw the trend</button><button type="button" data-q="plan a trade">Plan a trade</button></div>
     <form id="hero-form"><input id="hero-input" type="text" autocomplete="off" aria-label="Ask the AI" placeholder="Drag on the chart, or ask here"><button type="submit">Send</button></form>
     <small>Demo with made-up prices and scripted replies</small>
+  </div>
+</section>
+
+<section id="harness" class="dark">
+  <div class="wrap">
+    <div class="head"><h2>Like Claude Code, but for trading</h2><p>An AI model can only think. A harness is what surrounds it: the eyes, hands, rules and memory it needs to do a job. This one is made for markets, and any AI fits inside.</p></div>
+    <div id="hx">
+      <div><h3>Pick any AI</h3><div id="hx-ais"></div></div>
+      <div id="hx-box"><i id="hx-mouth"></i><h3><svg><use href="#i-logo"/></svg>CCXT App</h3><ol id="hx-steps"></ol></div>
+      <div id="hx-slip"><p><b id="hx-who">Claude</b> “SOL looks cheap. Maybe buy some?”</p><dl></dl><p id="hx-state"></p></div>
+      <svg id="hx-cables" aria-hidden="true"></svg>
+    </div>
+    <div id="versus">
+      <h3>Why not a general agent?</h3>
+      <p>Agents such as Hermes are good at running a computer: files, a terminal, a browser. You could teach one to trade. Here that part is already built.</p>
+      <table><thead><tr><th></th><th>General agent</th><th>CCXT App</th></tr></thead><tbody>
+        <tr><th>Exchanges</th><td>Add a connector for each, or let it write scripts</td><td>Over 100, connected through CCXT</td></tr>
+        <tr><th>Asks you before</th><td>Risky computer commands</td><td>Real orders, until you set limits and let it run</td></tr>
+        <tr><th>Tests an idea</th><td>With a backtest you build first</td><td>On candles and recorded order books, with a final test held back</td></tr>
+        <tr><th>Shows you</th><td>Mostly a chat</td><td>Live charts that you both draw on</td></tr>
+        <tr><th>While you sleep</th><td>Runs scheduled tasks</td><td>Runs strategies as code at no AI cost, and wakes the AI when something happens</td></tr>
+      </tbody></table>
+      <p class="note">Based on the <a href="https://hermesagent.com/docs/reference/tools-reference">built-in tools Hermes lists in its docs</a> on December 30, 2026. Add-ons can change this. The idea on the order slip above is an example, not advice.</p>
+    </div>
   </div>
 </section>
 
@@ -217,6 +242,7 @@
 
 <dialog id="soon" aria-labelledby="soon-t"><h2 id="soon-t"></h2><p>This is a preview of the website. The button will work with the first release.</p><button class="btn" type="button">Close</button></dialog>
 <script type="module" src="js/hero.js"></script>
+<script type="module" src="js/harness.js"></script>
 <script type="module" src="js/desks.js"></script>
 <script type="module" src="js/lab.js"></script>
 <script type="module" src="js/devices.js"></script>

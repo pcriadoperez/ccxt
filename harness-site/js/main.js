@@ -55,7 +55,7 @@ patch();
 
 // ---- privacy: which model, and what leaves the computer
 const MODELS = [
-    { name: 'Ollama', local: true }, { name: 'LM Studio', local: true }, { name: 'Claude' }, { name: 'ChatGPT' }, { name: 'DeepSeek' }, { name: 'Gemini' }, { name: 'Grok' }, { name: 'OpenRouter' }, { name: 'Any OpenAI-compatible server' },
+    { name: 'Claude' }, { name: 'ChatGPT' }, { name: 'Gemini' }, { name: 'DeepSeek' }, { name: 'Grok' }, { name: 'OpenRouter' }, { name: 'Ollama', local: true }, { name: 'LM Studio', local: true }, { name: 'Any OpenAI-compatible server' },
 ];
 const map = $('#map'), lines = $('#map-lines');
 $('#models').innerHTML = MODELS.map((m, i) => `<button type="button" data-i="${i}" aria-pressed="${!i}">${m.name}</button>`).join('');
@@ -83,6 +83,7 @@ function links () {
 }
 $('#models').onclick = (e) => { const b = e.target.closest('button'); if (b) model(+b.dataset.i); };
 model(0);
+document.addEventListener('ai', (e) => model(MODELS.findIndex((m) => m.name === e.detail)));
 const shapes = new ResizeObserver(() => { links(); wire(); }); shapes.observe(map); shapes.observe($('#patch'));
 document.fonts?.ready.then(() => { links(); wire(); });
 

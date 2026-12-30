@@ -56,7 +56,7 @@ export function stage (canvas, draw, { loop = true } = {}) {
     const g = canvas.getContext('2d');
     let W = 0, H = 0, seen = false, raf = 0;
     const paint = (t = performance.now()) => {
-        if (!W) return;
+        if (W < 120 || H < 60) return; // before the styles arrive
         const d = Math.min(devicePixelRatio || 1, 2);
         g.setTransform(d, 0, 0, d, 0, 0);
         g.clearRect(0, 0, W, H);
