@@ -90,7 +90,7 @@ final class Line {
             let why = await connection.closed()
             guard mine == turn else { return }
             close()
-            onClosed(why.firstMatch(of: /closed by peer: (\w+)/).map { String($0.1) } ?? "")
+            onClosed(why.firstMatch(of: #/closed by peer: (\w+)/#).map { String($0.1) } ?? "")
         }
     }
 

@@ -1,17 +1,25 @@
 import UIKit
 
 @main
-final class AppDelegate: UIResponder, UIApplicationDelegate {
+final class App: UIResponder, UIApplicationDelegate {
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+        configuration.delegateClass = Scene.self
+        return configuration
+    }
+}
+
+final class Scene: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
     private let screen = Screen()
 
-    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        let window = UIWindow(frame: UIScreen.main.bounds)
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let scene = scene as? UIWindowScene else { return }
+        let window = UIWindow(windowScene: scene)
         window.rootViewController = screen
         window.makeKeyAndVisible()
         self.window = window
-        return true
     }
-    func applicationDidEnterBackground(_ application: UIApplication) { screen.sleep() }
-    func applicationWillEnterForeground(_ application: UIApplication) { screen.wake() }
+    func sceneDidEnterBackground(_ scene: UIScene) { screen.sleep() }
+    func sceneWillEnterForeground(_ scene: UIScene) { screen.wake() }
 }

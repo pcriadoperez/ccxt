@@ -42,16 +42,19 @@ final class Screen: UIViewController, WKScriptMessageHandlerWithReply, WKNavigat
         cover.accessibilityViewIsModal = true
         unlock.configuration?.title = "Unlock"
         unlock.addAction(UIAction { [weak self] _ in self?.askToUnlock() }, for: .primaryActionTriggered)
-        for (part, parent) in [(web!, view!), (cover, view!), (unlock, cover)] {
+        for (part, parent) in [(web, view), (cover, view), (unlock, cover)] as [(UIView, UIView)] {
             part.translatesAutoresizingMaskIntoConstraints = false
             parent.addSubview(part)
         }
         view.keyboardLayoutGuide.usesBottomSafeArea = false
-        NSLayoutConstraint.activate([web, cover].flatMap { [
-            $0.topAnchor.constraint(equalTo: view.topAnchor),
-            $0.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            $0.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-        ] } + [
+        for part in [web, cover] as [UIView] {
+            NSLayoutConstraint.activate([
+                part.topAnchor.constraint(equalTo: view.topAnchor),
+                part.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                part.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            ])
+        }
+        NSLayoutConstraint.activate([
             web.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor), // the text box stays above the keyboard
             cover.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             unlock.centerXAnchor.constraint(equalTo: cover.centerXAnchor),
@@ -93,7 +96,8 @@ final class Screen: UIViewController, WKScriptMessageHandlerWithReply, WKNavigat
         }
     }
     func wake() {
-        let away = asleepSince.map { Date.now.timeIntervalSince($0) } ?? .infinity
+        guard let since = asleepSince else { return } // the first time, right after the start
+        let away = Date.now.timeIntervalSince(since)
         asleepSince = nil
         if away > 60 { lock() } else if !locked { cover.isHidden = true } else { askToUnlock() }
         Task { await tell("wake") }
@@ -130,7 +134,7 @@ final class Screen: UIViewController, WKScriptMessageHandlerWithReply, WKNavigat
         _ = try? await web.evaluateJavaScript("window.phoneNative?.\(what)(\(argument)); true")
     }
 
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping @MainActor (Any?, String?) -> Void) {
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
         // Panels can post here as well. Only the app's own page is heard.
         guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.protocol == "app",
               let body = message.body as? [String: Any], let op = body["op"] as? String else { return replyHandler(nil, "Refused") }
