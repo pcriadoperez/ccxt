@@ -3280,6 +3280,12 @@ public class BaseExchange implements SharedExchangeSurface {
             requestBuilder.header("User-Agent", this.userAgent);
         }
 
+        // java.net.http never asks for compression by itself, and market lists are
+        // several megabytes uncompressed. processResponse inflates the gzip replies
+        if (headerKeys.stream().noneMatch("accept-encoding"::equalsIgnoreCase)) {
+            requestBuilder.header("Accept-Encoding", "gzip");
+        }
+
         for (String key : headerKeys) {
             if (!key.toLowerCase(Locale.ROOT).equals("content-type")) {
                 Object v = headers.get(key);
@@ -3346,7 +3352,7 @@ public class BaseExchange implements SharedExchangeSurface {
             }
         }
 
-        if (gzip) {
+        if (gzip && bodyBytes.length > 0) {
             try (java.io.ByteArrayInputStream bais = new java.io.ByteArrayInputStream(bodyBytes);
                  java.util.zip.GZIPInputStream gis = new java.util.zip.GZIPInputStream(bais)) {
                 result = new String(gis.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
