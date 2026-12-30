@@ -140,7 +140,7 @@ button.chatgpt { background: #000; color: #fff; border-color: #555; padding: 9px
 .pair-phone { min-height: 100%; display: grid; gap: 16px; align-content: center; justify-items: start; max-width: 420px; margin: 0 auto; padding: 24px; } .pair-phone h1 { font-size: 25px; line-height: 1.2; } .pair-phone form { display: flex; width: 100%; } .pair-phone > .primary { justify-self: stretch; padding: 12px; }
 .link-banner { background: var(--raised); color: var(--muted); padding: 7px 14px; font-size: 13px; grid-column: 1 / -1; } .link-banner.offline { background: var(--accent); color: var(--on-accent); }
 .away :is(.workspace, .messages) { opacity: 0.55; }
-.menu, .tabs, .shade { display: none; }
+.menu, .burger, .tabs, .shade { display: none; }
 @media (hover: none) { .grip .icon, .desk .icon { visibility: visible; } .chart-zoom { opacity: 1; } }
 .pricechart.drawing, .pricechart.drawing * { touch-action: none; }
 [data-platform=ios] :is(input, select, textarea) { font-size: 16px; } /* iOS zooms into anything smaller */
@@ -151,12 +151,13 @@ button.chatgpt { background: #000; color: #fff; border-color: #555; padding: 9px
   .app { display: flex; flex-direction: column; } .stage { flex: 1; } .link-banner { flex: none; }
   .rail { position: fixed; inset: 0 22% 0 0; z-index: 60; padding: calc(16px + env(safe-area-inset-top)) 10px calc(16px + env(safe-area-inset-bottom)); translate: -101% 0; visibility: hidden; transition: translate 0.18s, visibility 0.18s; border-right: 1px solid var(--line); } .menu-open .rail { translate: 0 0; visibility: visible; } .menu-open .shade { display: block; position: fixed; inset: 0; z-index: 55; background: #0008; border: 0; border-radius: 0; }
   .pick { padding: 11px 10px; font-size: 15px; } .add { padding: 10px; }
-  /* The desk's name and three icons, then one line of money. What needs an answer gets its own line. */
-  .top { position: relative; flex-wrap: wrap; gap: 0 2px; padding: 4px 6px 6px 12px; min-height: 0; } .top > .grow { display: none; }
-  .top > .relative { position: static; } .top :is(.relative > button, .to-settings, .halt) { display: grid; place-items: center; min-width: 44px; height: 44px; padding: 0; border-color: transparent; background: none; } .top .halt.armed { padding: 0 12px; background: var(--down); color: var(--back); font-weight: 600; }
-  .top :is(.needs, .resume) { order: 1; flex: 1 1 100%; margin: 4px 6px 4px 0; padding: 10px; } .top .total { order: 2; }
-  .menu { display: block; flex: 1 1 40%; text-align: left; border: 0; background: none; padding: 2px 0 !important; min-width: 0; } .menu span { display: block; font-weight: 600; font-size: 16px; overflow: hidden; text-overflow: ellipsis; } .menu small { display: flex; align-items: center; gap: 6px; } .menu i { width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--muted); } .menu .working i, .menu .blocked i { background: var(--accent); border-color: var(--accent); } .menu .watching i { border-color: var(--up); }
-  .total { margin: 0; gap: 0 8px; flex: 1 1 100%; } .total small { width: auto; } .total b { font-size: 15px; }
+  /* The menu, the desk's name with the money below it, and two icons. What needs an answer gets its own line. */
+  .top { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 0 2px; padding: 3px 4px; min-height: 0; } .top > .grow { display: none; }
+  .top > .relative { position: static; } .top :is(.burger, .relative, .halt) { grid-row: 1 / span 2; align-self: center; } .top :is(.burger, .relative > button, .halt) { display: grid; place-items: center; min-width: 44px; height: 44px; padding: 0; border-color: transparent; background: none; } .top .halt.armed { padding: 0 12px; background: var(--down); color: var(--back); font-weight: 600; }
+  .top .menu { grid-column: 2; grid-row: 1; } .top .total { grid-column: 2; } .top :is(.needs, .resume, .primary) { grid-column: 1 / -1; margin: 4px; padding: 10px; }
+  .menu { display: flex; align-items: baseline; gap: 8px; text-align: left; border: 0; background: none; padding: 2px 0 0; min-width: 0; } .menu span { font-weight: 600; font-size: 15.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .menu small { flex: none; display: flex; align-items: center; gap: 6px; } .menu i { width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--muted); } .menu .working i, .menu .blocked i { background: var(--accent); border-color: var(--accent); } .menu .watching i { border-color: var(--up); }
+  .total { margin: 0; gap: 0 6px; min-width: 0; white-space: nowrap; overflow: hidden; } .total small { width: auto; } .total b { font-size: 14px; } .total span { font-size: 13px; }
+  .more { display: grid; border-top: 1px solid var(--line); padding-top: 8px; } .more button { display: flex; align-items: center; gap: 12px; padding: 12px 10px; font-size: 15px; text-align: left; border: 0; background: none; }
   .top .popover { inset: 100% 8px auto; width: auto; }
   .split-view { display: flex; flex-direction: column; } .split-view > * { flex: 1; } .show-desk > .chat, .show-ai > .workspace { display: none; }
   .stacked { display: flex; flex-direction: column; gap: 1px; padding-bottom: 8px; -webkit-overflow-scrolling: touch; } .stacked .widget { flex: none; } .grip { cursor: default; } .grip h3 { font-size: 13.5px; } .grip .icon { padding: 6px 9px; }

@@ -136,11 +136,10 @@ await step('nothing on the phone is wider than its screen', async () => {
   assert.deepEqual(wide, []);
 });
 await step('the list of desks, settings and halting', async () => {
-  await phone.locator('.menu').click();
+  await phone.getByRole('button', { name: 'Menu' }).click();
   await phone.locator('.rail .pick').first().waitFor();
   await phone.waitForTimeout(300);
   await shot('6-desks');
-  await phone.locator('.shade').click({ position: { x: 370, y: 400 } });
   await phone.getByRole('button', { name: 'Settings', exact: true }).click();
   await phone.getByText('can only be changed on the computer').waitFor();
   await shot('7-settings');

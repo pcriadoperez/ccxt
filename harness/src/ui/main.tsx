@@ -33,7 +33,8 @@ const EXAMPLES = [
 const narrow = matchMedia('(max-width: 760px)');
 const useNarrow = () => useSyncExternalStore((l) => { narrow.addEventListener('change', l); return () => narrow.removeEventListener('change', l); }, () => narrow.matches);
 
-function Rail({ active, onPick, onAbout }: { active: string; onPick: (id: string) => void; onAbout: () => void }) {
+function Rail({ active, onPick, onOpen }: { active: string; onPick: (id: string) => void; onOpen: (t: SettingsTab) => void }) {
+  const small = useNarrow();
   const { desks } = useApp();
   const [editing, setEditing] = useState<string>();
   const [removing, setRemoving] = useState<Desk>();
@@ -54,7 +55,9 @@ function Rail({ active, onPick, onAbout }: { active: string; onPick: (id: string
       ))}
       <button className="add" onClick={() => void call('addDesk').then(onPick)}>Add a desk</button>
       <span className="grow" />
-      <button className="brand" title="About CCXT Harness" aria-label="About CCXT Harness" onClick={onAbout}><Logo size={27} /></button>
+      {small
+        ? <div className="more"><button onClick={() => onOpen(phone ? 'phone' : 'ai')}><Icon d={SLIDERS} />Settings</button><button onClick={() => onOpen('about')}><Logo size={18} />About</button></div>
+        : <button className="brand" title="About CCXT Harness" aria-label="About CCXT Harness" onClick={() => onOpen('about')}><Logo size={27} /></button>}
       {removing && (
         <Modal label="Close desk" onClose={() => setRemoving(undefined)}>
           <div className="confirm"><h2>Close “{removing.name}”?</h2><p>This deletes its chat, stops and deletes its strategies, and removes its watches. Balances and order history stay.</p>
@@ -67,6 +70,7 @@ function Rail({ active, onPick, onAbout }: { active: string; onPick: (id: string
 
 const BELL = 'M4 12.5h10c-1-1.2-1.5-2.4-1.5-5a3.5 3.5 0 0 0-7 0c0 2.6-.5 3.8-1.5 5ZM7.5 15a1.6 1.6 0 0 0 3 0M9 4V2.8';
 const SLIDERS = 'M2.5 5.5h6M12.5 5.5h3M2.5 12.5h3M9.5 12.5h6M10.5 3.5a2 2 0 1 0 0 4a2 2 0 1 0 0-4M7.5 10.5a2 2 0 1 0 0 4a2 2 0 1 0 0-4';
+const MENU = 'M2.5 5h13M2.5 9h13M2.5 13h13';
 const STOP = 'M6.2 2h5.6L16 6.2v5.6L11.8 16H6.2L2 11.8V6.2ZM6.8 6.8h4.4v4.4H6.8Z';
 
 /** On a small screen this is an icon among others, so one stray touch must not cancel every order. The first tap says what the second does. */
@@ -97,7 +101,8 @@ function Top({ onSettings, onPick, desk, onMenu }: { onSettings: (t: SettingsTab
   };
   return (
     <header className="top">
-      {desk && <button className="menu" onClick={onMenu}><span>{desk.name}</span><small className={desk.state}><i />{STATE[desk.state] || 'Desks'}</small></button>}
+      {desk && <button className="burger" aria-label="Menu" onClick={onMenu}><Icon d={MENU} /></button>}
+      {desk && <button className="menu" tabIndex={-1} onClick={onMenu}><span>{desk.name}</span>{STATE[desk.state] && <small className={desk.state}><i />{STATE[desk.state]}</small>}</button>}
       {total(true)}{total(false)}
       <span className="grow" />
       {approvals.length > 0 && <button className="needs" onClick={() => approvals[0].deskId && onPick(approvals[0].deskId)}>{approvals.length === 1 ? '1 decision needs you' : `${approvals.length} decisions need you`}</button>}
@@ -106,7 +111,7 @@ function Top({ onSettings, onPick, desk, onMenu }: { onSettings: (t: SettingsTab
         {list && <div className="popover">{notices.length ? [...notices].reverse().slice(0, 40).map((n) => <div key={n.id} className={`alert ${n.level}`}><b>{n.title}</b><p>{n.text}</p><small>{ago(n.time)}</small></div>) : <p className="empty">No alerts yet.</p>}</div>}
       </div>
       <RestartToUpdate className="primary" />
-      <button className="to-settings" aria-label="Settings" onClick={() => onSettings('ai')}>{small ? <Icon d={SLIDERS} /> : 'Settings'}</button>
+      {!small && <button onClick={() => onSettings('ai')}>Settings</button>}
       {settings.halted
         ? <button className="resume" onClick={() => run(() => call('resume'))}>Trading is halted. Resume</button>
         : <Halt small={small} onHalt={() => void run(() => call('halt'))} />}
@@ -208,8 +213,8 @@ function App() {
   const started = desk.chat.length > 0 || desk.widgets.length > 0;
   return (
     <div className={`app ${menu ? 'menu-open' : ''} ${link && link.phase !== 'online' ? 'away' : ''}`}>
-      <Rail active={desk.id} onPick={pick} onAbout={() => { setMenu(false); setSettings('about'); }} />
-      {menu && <button className="shade" aria-label="Close the list of desks" onClick={() => setMenu(false)} />}
+      <Rail active={desk.id} onPick={pick} onOpen={(t) => { setMenu(false); setSettings(t); }} />
+      {menu && <button className="shade" aria-label="Close the menu" onClick={() => setMenu(false)} />}
       <Top onSettings={setSettings} onPick={(id) => { pick(id); setView('ai'); }} desk={small ? desk : undefined} onMenu={() => setMenu(true)} />
       <LinkBanner />
       <div className={`stage ${split ? `split-view show-${view}` : ''}`}>
