@@ -318,7 +318,7 @@ export class Remote {
   private picture() {
     const s: any = this.hooks.snapshot();
     // A phone can join while the AI is in the middle of a sentence.
-    return { ...s, settings: forPhone('settings', s.settings), mcp: forPhone('mcp', s.mcp), telegram: { status: 'off' }, phones: { status: 'off', reachable: false, online: {} }, playbooks: [], equity: s.equity.slice(-1500), countsUsage: false, drafts: Object.fromEntries(this.drafts) };
+    return { ...s, settings: forPhone('settings', s.settings), mcp: forPhone('mcp', s.mcp), telegram: { status: 'off' }, phones: { status: 'off', reachable: false, online: {} }, playbooks: [], memory: { you: '', lessons: '', limits: s.memory.limits, unsure: [] }, equity: s.equity.slice(-1500), countsUsage: false, drafts: Object.fromEntries(this.drafts) };
   }
 
   /** Called with everything the engine tells the window. */

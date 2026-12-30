@@ -112,18 +112,22 @@ test('a phone sees no secrets and cannot touch keys, limits, connectors or other
   c.engine.settings.mcp = [{ id: 'm', name: 'News', url: `https://a.b/?key=${secret}` }] as any;
   c.engine.settings.proxies = [{ id: 'px', name: 'Office', url: 'http://proxy.example:8080', user: 'proxy-user' }];
   c.engine.settings.exchangeProxy = 'px';
+  c.engine.rpc.saveMemory({ kind: 'you', text: 'lives-in-a-private-place' });
   c.engine.settings.providers = [{ id: 'p', name: 'P', kind: 'openai', baseUrl: 'https://private.example/v1', model: 'm' }];
   const p = await phone();
   await p.link.pair(await c.code());
   const all = JSON.stringify(await p.link.call('snapshot'));
-  for (const hidden of [secret, 'proxy.example', 'proxy-user', 'private.example', c.secrets.remote.key, p.pipe.id]) assert.ok(!all.includes(hidden), hidden);
+  for (const hidden of [secret, 'lives-in-a-private-place', 'proxy.example', 'proxy-user', 'private.example', c.secrets.remote.key, p.pipe.id]) assert.ok(!all.includes(hidden), hidden);
   const closed = Object.keys(c.engine.rpc).filter((m) => !PHONE_CALLS.has(m));
   for (const m of ['saveAccount', 'removeAccount', 'saveProvider', 'saveMcp', 'saveTelegram', 'removeTelegram', 'phonePair', 'phoneRemove', 'saveWakes', 'checkKey', 'listModels', 'chatgptStart', 'recordingDelete']) assert.ok(closed.includes(m), m);
   for (const m of [...closed, 'constructor', '__proto__', 'toString']) await assert.rejects(p.link.call(m, {}), /only be changed on the computer/, m);
   for (const m of PHONE_CALLS) assert.ok(Object.hasOwn(c.engine.rpc, m), `${m} does not exist`);
   c.engine.rpc.saveWakes({ value: 5 });
   const [, settings] = await until(() => p.events.find(([e, x]) => e === 'settings' && x.maxWakesPerHour === 5), 'the change');
-  assert.ok(!settings.remote && !JSON.stringify(p.events).includes(secret));
+  c.engine.rpc.saveMemory({ kind: 'you', text: 'a-later-private-note' });
+  await new Promise((r) => setTimeout(r, 1200));
+  for (const hidden of [secret, 'private-place', 'a-later-private-note']) assert.ok(!JSON.stringify(p.events).includes(hidden), hidden);
+  assert.ok(!settings.remote);
   assert.deepEqual(forPhone('mcp', [{ id: 'm', name: 'n', url: 'u', command: 'c', args: ['a'] }]), [{ id: 'm', name: 'n' }]);
 });
 
