@@ -2574,7 +2574,7 @@ export default class extended extends Exchange {
     createWithdrawalSettlementData (address: string, amountString: string, currency: Currency, account: Dict, params: Dict = {}): Dict {
         const now = this.milliseconds ();
         const settlementExpiration = this.safeInteger (params, 'settlementExpiration', this.parseToInt ((now + 999) / 1000) + 1209600 + 60);
-        const nonce = this.safeInteger (params, 'nonce', this.nonce ());
+        const nonce = this.safeInteger (params, 'nonce', this.incrementingNonce ());
         const positionId = this.safeString2 (params, 'positionId', 'l2Vault', this.safeString (account, 'l2Vault'));
         const recipient = this.safeString (params, 'recipient', address);
         const currencyInfo = this.safeDict (currency, 'info', {});
@@ -2607,7 +2607,7 @@ export default class extended extends Exchange {
     createTransferSettlementData (amountString: string, currency: Currency, account: Dict, toVault: string, toL2Key: string, params: Dict = {}): Dict {
         const now = this.milliseconds ();
         const settlementExpiration = this.safeInteger (params, 'settlementExpiration', this.parseToInt ((now + 999) / 1000) + 1814400);
-        const nonce = this.safeInteger (params, 'nonce', this.nonce ());
+        const nonce = this.safeInteger (params, 'nonce', this.incrementingNonce ());
         const fromVault = this.safeString2 (params, 'fromVault', 'senderPositionId', this.safeString (account, 'l2Vault'));
         const fromL2Key = this.safeString2 (params, 'fromL2Key', 'senderPublicKey', this.safeString (account, 'l2Key'));
         const currencyInfo = this.safeDict (currency, 'info', {});
@@ -2688,7 +2688,8 @@ export default class extended extends Exchange {
         const expiryEpochMillis = this.safeInteger (paramsBuilder, 'expiryEpochMillis', now + 3600000);
         const settlementDefault = (expiryEpochMillis !== undefined) ? this.parseToInt ((expiryEpochMillis + 999) / 1000) + 1209600 : undefined;
         const settlementExpiration = this.safeInteger (paramsBuilder, 'settlementExpiration', settlementDefault);
-        const nonce = this.numberToString (this.nonce ());
+        // identical orders with the same nonce have the same hash, the exchange refuses the second one as a duplicate
+        const nonce = this.numberToString (this.incrementingNonce ());
         const account = await this.fetchExtendedAccount ();
         const starkKey = this.safeString (account, 'l2Key');
         const collateralPosition = this.safeString (account, 'l2Vault');
