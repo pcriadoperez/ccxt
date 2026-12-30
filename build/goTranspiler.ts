@@ -861,6 +861,22 @@ function selfTest(driver: NewTranspiler) {
     assert.ok(code.includes('"Invalid InstrumentId": 1,\n\t\t"This endpoint requires 2FACode along with the payload": 2,'));
     assert.ok(code.includes('FetchCount(options ...FetchCountOptions) (float64, error) {\n\n\topts := FetchCountOptionsStruct{}\n\n'));
     assert.ok(code.includes('r := <-this.FetchCountAsync(opts.Limit)'));
+    // a newUpdates poll reads its count and its rows under one cache lock
+    const wsSrc = `import { ArrayCache } from '../base/ws/Cache.js';
+    export default class demo extends demoRest {
+        async watchRows(symbol: string, limit: Int = undefined): Promise<any[]> {
+            const trades = await this.watch('url', 'hash');
+            let limitResolved = limit;
+            if (this.newUpdates) {
+                limitResolved = trades.getLimit(symbol, limit);
+            }
+            return this.filterBySinceLimit(trades, undefined, limitResolved, 'timestamp', true);
+        }
+    }`;
+    const ws = createInMemoryIRProgram(wsSrc, 'ts/src/pro/demo.ts');
+    const wsCode = new GoPrinter().printModule(lowerSourceFile(ws.sourceFile, ws.checker, { strict: true }));
+    assert.ok(wsCode.includes('limitResolved, trades = ccxt.GetLimitAndRows(trades, symbol, limit)'), wsCode);
+    assert.ok(!wsCode.includes('.GetLimit('));
     const tests = new GoTestPrinter([mod], driver.createGeneratedHeader()).print(mod, 'base');
     assert.match(tests, /func TestDemo\(\)/);
     assert.ok(tests.includes('InitExchange(*exchangeId, map[string]any{}, false)'));

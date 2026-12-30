@@ -1168,6 +1168,14 @@ export class GoLocals {
         return shape;
     }
 
+    // A cache whose new-updates count bounds a later filterBy* read of the same variable.
+    // The count and the rows must then come from one locked read (GetLimitAndRows).
+    isPolledCache(ref: IRExpr): boolean {
+        const reads = ref.kind === 'varRef' ? this.refs.get(ref)?.reads : undefined;
+        return !!reads && !reads.some(u => isReceiver(u, 'append'))
+            && reads.some(({ parent: p, ref: r }) => p.kind === 'methodCall' && p.receiver.kind === 'thisRef' && p.method.startsWith('filterBy') && p.args[0] === r);
+    }
+
     infer(decl: Decl | Slot, expr?: IRExpr, slot?: number): string | undefined {
         const binding = this.bindings.get(decl);
         if (!binding || binding.unsupported || binding.shapeChecked) return undefined;

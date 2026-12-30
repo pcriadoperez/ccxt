@@ -37,6 +37,38 @@ type ListCache []any
 func (l ListCache) ToArray() []any                           { return []any(l) }
 func (l ListCache) GetLimit(symbol any, limit *int64) *int64 { return limit }
 
+// GetLimitAndRows answers one newUpdates poll: the count GetLimit would return, and a view of the cache
+// frozen at the moment of that count. Reading them with separate calls lets an append slip in between:
+// the count then no longer matches the tail of the rows, so the oldest new row is lost and the newest is
+// delivered twice. In Go the watch call and the message handler run on different goroutines.
+// The view answers ToArray from the frozen rows and passes every other method on to the live cache.
+// C is one of the cache interfaces, as in the generated code. A ListCache, a cache type from outside
+// this package, or a C that is a concrete type is returned as is, with a plain GetLimit.
+func GetLimitAndRows[C ArrayCacheInterface](cache C, symbol any, limit *int64) (*int64, C) {
+	if c, ok := any(cache).(rowsPoller); ok {
+		view := &cacheView{rowsPoller: c}
+		if out, ok := any(view).(C); ok {
+			var count *int64
+			count, view.rows = c.pollRows(symbol, limit)
+			return count, out
+		}
+	}
+	return cache.GetLimit(symbol, limit), cache
+}
+
+// rowsPoller is a cache that can take the count and the rows of one poll under one lock.
+type rowsPoller interface {
+	WsArrayCache
+	pollRows(symbol any, limit *int64) (*int64, []any)
+}
+
+type cacheView struct {
+	rowsPoller
+	rows []any
+}
+
+func (v *cacheView) ToArray() []any { return v.rows }
+
 // AsArrayCache types a received ws list: caches pass through, a list becomes ListCache, absent stays nil.
 func AsArrayCache(v any) ArrayCacheInterface {
 	v = derefScalar(v)
@@ -438,6 +470,15 @@ func (c *ArrayCache) getLimitOwned(symbol any, limit *int64) *int64 {
 	return &count
 }
 
+// pollRows is GetLimit and ToArray as one cache operation.
+func (c *ArrayCache) pollRows(symbol any, limit *int64) (count *int64, rows []any) {
+	c.submit(func() {
+		count = c.getLimitOwned(symbol, limit)
+		rows = c.toArrayOwned()
+	})
+	return count, rows
+}
+
 // removes all items with the given symbol from the cache
 func (c *ArrayCache) Remove(symbol string) {
 	c.submit(func() {
@@ -596,9 +637,15 @@ func (c *ArrayCacheByTimestamp) clearOwned() {
 func (c *ArrayCacheByTimestamp) ToArray() []any {
 	var out []any
 	c.submit(func() {
-		out = make([]any, len(c.Data))
-		copy(out, c.Data)
+		out = c.toArrayOwned()
 	})
+	return out
+}
+
+// toArrayOwned returns a shallow copy under the cache lock.
+func (c *ArrayCacheByTimestamp) toArrayOwned() []any {
+	out := make([]any, len(c.Data))
+	copy(out, c.Data)
 	return out
 }
 
@@ -620,6 +667,15 @@ func (c *ArrayCacheByTimestamp) getLimitOwned(symbol any, limit *int64) *int64 {
 		count = *limit
 	}
 	return &count
+}
+
+// pollRows is GetLimit and ToArray as one cache operation.
+func (c *ArrayCacheByTimestamp) pollRows(symbol any, limit *int64) (count *int64, rows []any) {
+	c.submit(func() {
+		count = c.getLimitOwned(symbol, limit)
+		rows = c.toArrayOwned()
+	})
+	return count, rows
 }
 
 // Remove removes all items with the given symbol from the timestamp cache

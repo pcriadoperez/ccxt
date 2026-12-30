@@ -6696,6 +6696,18 @@ function emitStmtBlock(ctx: GoEmitCtx, stmts: IRStmt[], indent: string): string[
     return out;
 }
 
+// `count = cache.getLimit(...)` ahead of a filterBy* read of the same local: take the count and the
+// rows in one locked read and rebind the local to those rows (see GetLimitAndRows).
+function emitCachePoll(ctx: GoEmitCtx, expr: IRExpr): { cache: string; code: string } | undefined {
+    if (expr.kind !== 'methodCall' || expr.method !== 'getLimit' || !ctx.locals?.isPolledCache(expr.receiver)) return undefined;
+    const recv = emitExpr(ctx, expr.receiver);
+    if (recv.goType !== ctx.q('WsArrayCache') && recv.goType !== ctx.q('ArrayCacheInterface')) return undefined;
+    const symbol = expr.args[0] ? emitExpr(ctx, expr.args[0]).code : 'nil';
+    const limit = expr.args[1] && emitExpr(ctx, expr.args[1]);
+    const count = limit ? coerceGoExpr(ctx, limit.code, limit.goType, '*int64') : 'nil';
+    return { cache: recv.code, code: `${ctx.pkgPrefix}GetLimitAndRows(${recv.code}, ${symbol}, ${count})` };
+}
+
 function emitStmt(ctx: GoEmitCtx, stmt: IRStmt, indent: string): string[] {
     const out: string[] = [];
     if (ctx.inAsyncBody && (ctx.isWs || ctx.isPrediction)) ctx.planWatchReceive(stmt);
@@ -7016,7 +7028,12 @@ function emitStmt(ctx: GoEmitCtx, stmt: IRStmt, indent: string): string[] {
         } else if (finalType.startsWith('<-chan ') || finalType === '*sync.Map') {
             out.push(`${indent}${goName} := ${coerced}${trailSuffix}`);
         } else {
-            out.push(`${indent}var ${goName} ${finalType} = ${coerced}${trailSuffix}`);
+            const poll = finalType === '*int64' && emitCachePoll(ctx, stmt.init);
+            if (poll) {
+                out.push(...ctx.drainPending(indent), `${indent}var ${goName} *int64`, `${indent}${goName}, ${poll.cache} = ${poll.code}${trailSuffix}`);
+            } else {
+                out.push(`${indent}var ${goName} ${finalType} = ${coerced}${trailSuffix}`);
+            }
         }
         if (finalType === 'map[string]any' && stmt.init.kind === 'methodCall' && stmt.init.method === 'market' && !ctx.ownSigs.has('safeBool') && ctx.locals) {
             for (const [field, calls] of ctx.locals.marketFlags(stmt)) {
@@ -7205,6 +7222,11 @@ function emitStmt(ctx: GoEmitCtx, stmt: IRStmt, indent: string): string[] {
             return out;
         }
         const lhs = emitExpr(ctx, stmt.target);
+        const poll = lhs.goType === '*int64' && emitCachePoll(ctx, stmt.value);
+        if (poll) {
+            out.push(...ctx.drainPending(indent), `${indent}${lhs.code}, ${poll.cache} = ${poll.code}${trailSuffix}`);
+            return out;
+        }
         if (stmt.target.kind === 'varRef' && lhs.goType.startsWith(`${ctx.pkgPrefix}EndpointResult[`)) {
             if (stmt.value.kind === 'awaitExpr') {
                 const ch = emitExpr(ctx, stmt.value.expr);
@@ -7261,6 +7283,11 @@ function emitStmt(ctx: GoEmitCtx, stmt: IRStmt, indent: string): string[] {
         return out;
     }
     case 'exprStmt': {
+        const poll = emitCachePoll(ctx, stmt.expr);
+        if (poll) {
+            out.push(...ctx.drainPending(indent), `${indent}_, ${poll.cache} = ${poll.code}${trailSuffix}`);
+            return out;
+        }
         const res = emitExpr(ctx, stmt.expr);
         out.push(...ctx.drainPending(indent));
         if (stmt.expr.kind === 'awaitExpr') {
