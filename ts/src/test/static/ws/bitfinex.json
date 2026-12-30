@@ -452,6 +452,116 @@
                     }
                 ]
             }
+        ],
+        "watchOrderBook": [
+            {
+                "description": "a count of 0 removes the price level",
+                "input": [
+                    "BTC/USDT",
+                    25
+                ],
+                "url": "wss://api-pub.bitfinex.com/ws/2",
+                "messages": [
+                    {
+                        "event": "subscribed",
+                        "channel": "book",
+                        "chanId": 105,
+                        "symbol": "tBTCUST",
+                        "prec": "P0",
+                        "freq": "F0",
+                        "len": "25"
+                    },
+                    [
+                        105,
+                        [
+                            [
+                                65000,
+                                2,
+                                0.5
+                            ],
+                            [
+                                64999,
+                                1,
+                                0.25
+                            ],
+                            [
+                                64998,
+                                3,
+                                1.5
+                            ],
+                            [
+                                65001,
+                                1,
+                                -0.4
+                            ],
+                            [
+                                65002,
+                                2,
+                                -0.75
+                            ],
+                            [
+                                65003,
+                                4,
+                                -2
+                            ]
+                        ]
+                    ],
+                    [
+                        105,
+                        [
+                            65000,
+                            0,
+                            1
+                        ]
+                    ],
+                    [
+                        105,
+                        [
+                            65001,
+                            0,
+                            -1
+                        ]
+                    ],
+                    [
+                        105,
+                        [
+                            64999,
+                            2,
+                            0.35
+                        ]
+                    ]
+                ],
+                "parsedResponse": {
+                    "symbol": "BTC/USDT",
+                    "bids": [
+                        [
+                            64999,
+                            0.35,
+                            2
+                        ],
+                        [
+                            64998,
+                            1.5,
+                            3
+                        ]
+                    ],
+                    "asks": [
+                        [
+                            65002,
+                            0.75,
+                            2
+                        ],
+                        [
+                            65003,
+                            2,
+                            4
+                        ]
+                    ],
+                    "timestamp": null,
+                    "datetime": null,
+                    "nonce": null
+                }
+            }
         ]
     }
 }

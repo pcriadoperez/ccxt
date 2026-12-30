@@ -324,8 +324,14 @@ public class WsOrderBook extends java.util.AbstractMap<String, Object> {
 
     public static class CountedOrderBook extends WsOrderBook {
         public CountedOrderBook(Object snapshot, Object depth) {
-            super(snapshot, depth);
+            // the count-aware sides must be in place before the snapshot is stored
+            super(null, depth);
+            this.asks = new CountedOrderBookSide.CountedAsks(null, depth);
+            this.bids = new CountedOrderBookSide.CountedBids(null, depth);
+            if (snapshot instanceof Map) {
+                this.reset(snapshot);
+            }
         }
-        public CountedOrderBook() { super(); }
+        public CountedOrderBook() { this(null, null); }
     }
 }

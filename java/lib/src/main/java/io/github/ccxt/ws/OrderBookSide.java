@@ -69,6 +69,11 @@ public class OrderBookSide extends ArrayList<Object> implements io.github.ccxt.I
         // BigDecimal (valueOf → toString + parse) just to ask that; the row
         // keeps the caller's original object. NaN/Inf/null → no-op.
         double amount = (delta.get(1) instanceof Number n) ? n.doubleValue() : Double.NaN;
+        this.storeLevel(price, amount, delta);
+    }
+
+    // amount 0 removes the level, NaN/Inf leaves the side as it is
+    void storeLevel(BigDecimal price, double amount, List<Object> delta) {
         // Bids store the negated price so a single ascending index list serves both sides.
         BigDecimal indexPrice = this.side ? price.negate() : price;
         int idx = bisectLeft(this.index, indexPrice);
@@ -139,7 +144,7 @@ public class OrderBookSide extends ArrayList<Object> implements io.github.ccxt.I
         }
     }
 
-    private static BigDecimal toBigDecimal(Object val) {
+    static BigDecimal toBigDecimal(Object val) {
         if (val == null) return null;
         if (val instanceof BigDecimal bd) return bd;
         if (val instanceof Number n) {
