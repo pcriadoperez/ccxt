@@ -175,6 +175,7 @@ export default class bingx extends bingxRest {
         const subscription: Dict = {
             'unsubscribe': false,
             'id': uuid,
+            'messageHashes': [ messageHash ],
         };
         return await this.watch ((url as string), messageHash, this.extend (request, paramsSubType), messageHash, subscription);
     }
@@ -398,6 +399,7 @@ export default class bingx extends bingxRest {
         const subscription: Dict = {
             'unsubscribe': false,
             'id': uuid,
+            'messageHashes': [ messageHash ],
         };
         const trades: ArrayCache = await this.watch (url, messageHash, this.extend (request, paramsSubType), messageHash, subscription);
         let limitResolved: Int = limit;
@@ -587,6 +589,7 @@ export default class bingx extends bingxRest {
         const subscriptionArgs: Dict = {
             'id': uuid,
             'unsubscribe': false,
+            'messageHashes': [ messageHash ],
             'limit': limit,
             'params': paramsSubType,
         };
@@ -938,6 +941,7 @@ export default class bingx extends bingxRest {
         const subscriptionArgs: Dict = {
             'id': uuid,
             'unsubscribe': false,
+            'messageHashes': [ messageHash ],
             'interval': rawTimeframe,
             'params': paramsSubType,
         };
@@ -1457,7 +1461,31 @@ export default class bingx extends bingxRest {
                 this.throwExactlyMatchedException (this.exceptions['exact'], code, feedback);
             }
         } catch (e) {
-            client.reject (e);
+            const id = this.safeString (message, 'id');
+            let isRefusedSubscription = false;
+            if (id !== undefined) {
+                // a refused subscription is forgotten, so that the next call sends it again
+                const subscriptionsByHash: Dict = client.subscriptions;
+                const keys = Object.keys (subscriptionsByHash);
+                for (let i = 0; i < keys.length; i++) {
+                    const subscriptionHash = keys[i];
+                    if (!(subscriptionHash in client.subscriptions)) {
+                        continue;
+                    }
+                    const subscription = this.safeDict (client.subscriptions, subscriptionHash);
+                    if (this.safeString (subscription, 'id') === id) {
+                        delete client.subscriptions[subscriptionHash];
+                        const messageHashes = this.safeList (subscription, 'messageHashes', []);
+                        for (let j = 0; j < messageHashes.length; j++) {
+                            isRefusedSubscription = true;
+                            client.reject (e, this.safeString (messageHashes, j));
+                        }
+                    }
+                }
+            }
+            if (!isRefusedSubscription) {
+                client.reject (e);
+            }
         }
         return true;
     }
