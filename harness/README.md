@@ -103,6 +103,7 @@ npm run test:account # small orders on a demo or testnet account; see the top of
 npm run test:update  # builds two versions and turns the first into the second
 npm run test:app     # the real app, with a scripted model (Linux server: xvfb-run -a)
 npm run test:phone   # the real app and the phone's interface next to each other, over a real encrypted line
+npm run test:ios     # the iPhone app in the simulator, connected to a real engine (Mac with Xcode)
 ```
 
 ## Limits to know about
