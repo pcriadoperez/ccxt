@@ -3321,7 +3321,8 @@ export default class grvt extends Exchange {
         const expirationSeconds = this.safeInteger (this.options, 'expirationSeconds', 30);
         const expiration = this.milliseconds () * 1000000 + 1000000 * expirationSeconds * 1000;
         const expirationString = expiration.toString ();
-        const nonce = this.nonce ();
+        // identical requests with the same nonce have the same signature, the exchange ignores the second one as a duplicate
+        const nonce = this.incrementingNonce ();
         const chainId = this.isSandboxModeEnabled ? '326' : '325';
         return {
             'signer': '',
