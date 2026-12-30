@@ -99,6 +99,7 @@ export function Composer({ desk, big, onNeedProvider }: { desk: Desk; big?: bool
   useLayoutEffect(() => {
     const el = box.current!;
     el.style.height = 'auto';
+    if (!el.scrollHeight) return; // hidden behind the desk on a phone, so there is nothing to measure yet
     el.style.height = `${Math.min(el.scrollHeight + 1, 220)}px`;
     el.style.overflowY = el.scrollHeight > 220 ? 'auto' : 'hidden';
   }, [text]);
