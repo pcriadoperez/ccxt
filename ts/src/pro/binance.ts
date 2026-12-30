@@ -674,7 +674,7 @@ export default class binance extends binanceRest {
         if (this.newUpdates) {
             return newLiquidations;
         }
-        return this.filterBySymbolsSinceLimit (this.liquidations, symbolsNormalized, since, limit);
+        return this.filterBySymbolsSinceLimit (this.myLiquidations, symbolsNormalized, since, limit, true);
     }
 
     handleMyLiquidation (client: Client, message: Dict): void {
