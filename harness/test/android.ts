@@ -60,8 +60,10 @@ try {
   launch();
   await tap('Paste the code instead');
   await tap('android.widget.EditText');
-  adb('shell', 'input', 'text', engine.remote.view().pairing!.text);
-  await wait(500);
+  // A slow emulator loses the end of a long text typed at once.
+  const code = engine.remote.view().pairing!.text;
+  for (const part of code.match(/.{1,16}/g)!) { adb('shell', 'input', 'text', part); await wait(300); }
+  await see(code, 20_000);
   shot('1-pairing');
   await tap('Connect');
   await until(() => Object.keys(engine.remote.view().online).length, 'the phone connecting');
