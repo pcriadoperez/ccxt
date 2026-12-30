@@ -2676,7 +2676,10 @@ export default class bitget extends bitgetRest {
             'args': [ args ],
         };
         const message = this.extend (request, params);
-        return await this.watch (url, messageHash, message, messageHash);
+        const subscription: Dict = {
+            'args': [ args ],
+        };
+        return await this.watch (url, messageHash, message, messageHash, subscription);
     }
 
     async unWatchPublic (uta: boolean, messageHash: string, args: Dict, params: Dict = {}): Promise<unknown> {
@@ -2738,7 +2741,10 @@ export default class bitget extends bitgetRest {
             'args': argsArray,
         };
         const message = this.extend (request, params);
-        return await this.watchMultiple (url, messageHashes, message, messageHashes);
+        const subscription: Dict = {
+            'args': argsArray,
+        };
+        return await this.watchMultiple (url, messageHashes, message, messageHashes, subscription);
     }
 
     async authenticate (params: Dict = {}): Promise<boolean> {
@@ -2788,7 +2794,11 @@ export default class bitget extends bitgetRest {
             'args': [ args ],
         };
         const message = this.extend (request, params);
-        return await this.watch (url, messageHash, message, subscriptionHash);
+        const subscription: Dict = {
+            'args': [ args ],
+            'isPrivate': true, // several message hashes wait for one subscription
+        };
+        return await this.watch (url, messageHash, message, subscriptionHash, subscription);
     }
 
     handleAuthenticate (client: Client, message: Dict): void {
@@ -2800,9 +2810,89 @@ export default class bitget extends bitgetRest {
         future.resolve (true);
     }
 
+    /**
+     * @ignore
+     * @method
+     * @description forgets the subscription named in an error and rejects the calls that wait for it, so that a retry subscribes again
+     * @param {Client} client the websocket client
+     * @param {object} message the error message
+     * @param {object} error the exception to reject with
+     * @returns {boolean} whether the error names a known subscription
+     */
+    handleRefusedSubscription (client: Client, message: Dict, error: any): boolean {
+        if (this.safeString (message, 'op') === 'unsubscribe') {
+            return false;
+        }
+        let refused = this.safeDict (message, 'arg');
+        if (refused === undefined) {
+            // uta names the subscription only in the text
+            const msg = this.safeString (message, 'msg', '');
+            if (msg.startsWith ('{') && (msg.indexOf ('} ') > 0)) {
+                const parts = msg.split ('} ');
+                refused = this.parseJson (parts[0] + '}');
+            }
+        }
+        if (refused === undefined) {
+            return false;
+        }
+        const names = [ 'instType', 'channel', 'instId', 'topic', 'symbol', 'interval' ];
+        let found = false;
+        let rejectAll = false;
+        const subscriptionsByHash: Dict = client.subscriptions;
+        const keys = Object.keys (subscriptionsByHash);
+        for (let i = 0; i < keys.length; i++) {
+            const messageHash = keys[i];
+            if (!(messageHash in client.subscriptions)) {
+                continue;
+            }
+            const subscription = this.safeDict (client.subscriptions, messageHash);
+            const args = this.safeList (subscription, 'args', []);
+            let matches = false;
+            for (let j = 0; j < args.length; j++) {
+                const arg = this.safeDict (args, j);
+                let same = true;
+                for (let k = 0; k < names.length; k++) {
+                    if (this.safeString (arg, names[k]) !== this.safeString (refused, names[k])) {
+                        same = false;
+                    }
+                }
+                if (same) {
+                    matches = true;
+                }
+            }
+            if (matches) {
+                found = true;
+                delete client.subscriptions[messageHash];
+                if (this.safeBool (subscription, 'isPrivate', false)) {
+                    rejectAll = true;
+                } else {
+                    client.reject (error, messageHash);
+                }
+            }
+        }
+        if (rejectAll) {
+            // the login stays valid, only the calls that wait for data are rejected
+            const messageHashes: string[] = this.findMessageHashes (client, '');
+            for (let i = 0; i < messageHashes.length; i++) {
+                if (messageHashes[i] !== 'authenticated') {
+                    client.reject (error, messageHashes[i]);
+                }
+            }
+        }
+        return found;
+    }
+
     handleErrorMessage (client: Client, message: Dict): boolean {
         //
         //    { event: "error", code: 30015, msg: "Invalid sign" }
+        //
+        // refused subscription
+        //
+        //    { event: "error", arg: { instType: "SPOT", channel: "ticker", instId: "NOPE" }, code: 30001, msg: "instType:SPOT,channel:ticker,instId:NOPE,precision:null doesn't exist", op: "subscribe" }
+        //
+        // uta
+        //
+        //    { event: "error", code: 30001, msg: '{"instType":"spot","symbol":"NOPE","topic":"ticker"} doesn\'t exist', connId: "0ac601fffe2331d1-000046aa" }
         //
         const event = this.safeString (message, 'event');
         try {
@@ -2816,14 +2906,14 @@ export default class bitget extends bitgetRest {
             }
             return false;
         } catch (e) {
+            const isRefusedSubscription = this.handleRefusedSubscription (client, message, e);
             if (e instanceof AuthenticationError) {
                 const messageHash = 'authenticated';
                 client.reject (e, messageHash);
                 if (messageHash in client.subscriptions) {
                     delete client.subscriptions[messageHash];
                 }
-            } else {
-                // Note: if error happens on a subscribe event, user will have to close exchange to resubscribe. Issue #19041
+            } else if (!isRefusedSubscription) {
                 client.reject (e);
             }
             return true;
