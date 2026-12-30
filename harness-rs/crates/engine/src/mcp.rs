@@ -1,7 +1,7 @@
 //! Connections to MCP servers the user added, over stdio or HTTP.
 use crate::types::*;
 use anyhow::{Result, anyhow, bail};
-use rmcp::model::{CallToolRequestParams, ClientCapabilities, ClientInfo, ClientRequest, CustomRequest, Implementation};
+use rmcp::model::{CallToolRequestParams, ClientCapabilities, ClientConfig, ClientRequest, CustomRequest, Implementation};
 use rmcp::service::{ClientLifecycleMode, ClientServiceExt, RoleClient, RunningService};
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use rmcp::transport::{StreamableHttpClientTransport, TokioChildProcess};
@@ -16,7 +16,7 @@ const ENV: &[&str] = &[
     "PATH", "HOME", "USER", "LANG", "TMPDIR", "TEMP", "APPDATA", "LOCALAPPDATA", "USERPROFILE", "SystemRoot", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE",
 ];
 
-type Client = RunningService<RoleClient, ClientInfo>;
+type Client = RunningService<RoleClient, ClientConfig>;
 
 #[derive(Default)]
 struct Connection {
@@ -69,7 +69,7 @@ impl Mcp {
         let extensions = [(EVENTS.to_string(), Default::default())].into_iter().collect();
         let mut capabilities = ClientCapabilities::default();
         capabilities.extensions = Some(extensions);
-        let info = ClientInfo::new(capabilities, Implementation::new("ccxt-harness", env!("CARGO_PKG_VERSION")));
+        let info = ClientConfig::new(capabilities, Implementation::new("ccxt-harness", env!("CARGO_PKG_VERSION")));
         let mode = ClientLifecycleMode::Auto { preferred_versions: vec![rmcp::model::ProtocolVersion::LATEST], legacy_version: None };
         let client = if let Some(url) = c.url.as_ref().filter(|u| !u.is_empty()) {
             let headers = secrets.iter().map(|(k, v)| Ok((http::HeaderName::try_from(k)?, http::HeaderValue::try_from(v)?))).collect::<Result<HashMap<_, _>>>().map_err(|_| anyhow!("A header name or value is not valid"))?;
