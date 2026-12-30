@@ -3,7 +3,7 @@
 
 import dydxRest from '../dydx.js';
 import { ArrayCache, ArrayCacheByTimestamp } from '../base/ws/Cache.js';
-import type { Int, Trade, Dict, Dictionary, List, OrderBook, OHLCV, Market } from '../base/types.js';
+import type { Int, Trade, Dict, Dictionary, List, OrderBook, OHLCV, Market, Str } from '../base/types.js';
 import Client from '../base/ws/Client.js';
 import { ExchangeError } from '../base/errors.js';
 import type { WsOrderBook } from '../base/ws/OrderBook.js';
@@ -424,6 +424,40 @@ export default class dydx extends dydxRest {
         client.resolve (stored, messageHash);
     }
 
+    /**
+     * @ignore
+     * @method
+     * @name dydx#getRefusedMessageHash
+     * @description finds the message hash of the subscription that an error message refuses
+     * @param {string} errorMessage the message of the error, it ends with (channel-id) when a subscription is refused
+     * @returns {string|undefined} the message hash, or undefined if the error is not about a subscription
+     */
+    getRefusedMessageHash (errorMessage: string): Str {
+        if (errorMessage.indexOf ('Invalid subscription id') < 0) {
+            return undefined;
+        }
+        const prefixes: Dict = {
+            'v4_trades': 'trade',
+            'v4_orderbook': 'orderbook',
+            'v4_candles': 'ohlcv',
+        };
+        const channels = Object.keys (prefixes);
+        for (let i = 0; i < channels.length; i++) {
+            const channel = channels[i];
+            const parts = errorMessage.split ('(' + channel + '-');
+            const rest = this.safeString (parts, 1);
+            if (rest !== undefined) {
+                const idParts = rest.split (')');
+                const subscriptionId = this.safeString (idParts, 0, '');
+                // candles have the resolution after the market id, like BTC-USD/1MIN
+                const marketParts = subscriptionId.split ('/');
+                const marketId = this.safeString (marketParts, 0);
+                return this.safeString (prefixes, channel, '') + ':' + this.safeSymbol (marketId);
+            }
+        }
+        return undefined;
+    }
+
     handleErrorMessage (client: Client, message: Dict): boolean {
         //
         // {
@@ -433,11 +467,27 @@ export default class dydx extends dydxRest {
         //     "message_id": 4
         // }
         //
+        // {
+        //     "type": "error",
+        //     "message": "Invalid subscription id for channel: (v4_trades-NOPE-USD)",
+        //     "connection_id": "9011edff-d8f7-47fc-bbc6-0c7b5ba7dfae",
+        //     "message_id": 1
+        // }
+        //
         try {
             const msg = this.safeString (message, 'message', '');
             throw new ExchangeError (this.id + ' ' + msg);
         } catch (e) {
-            client.reject (e);
+            const messageHash = this.getRefusedMessageHash (this.safeString (message, 'message', ''));
+            if (messageHash !== undefined) {
+                // a refused subscription is forgotten, so that the next call sends it again
+                if (messageHash in client.subscriptions) {
+                    delete client.subscriptions[messageHash];
+                }
+                client.reject (e, messageHash);
+            } else {
+                client.reject (e);
+            }
         }
         return true;
     }
