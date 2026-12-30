@@ -75,6 +75,28 @@ type BaseCache struct {
 	allNewUpdates   int        `json:"-"`
 	clearAllUpdates bool       `json:"-"`
 	mu              sync.Mutex `json:"-"`
+	polls           cachePolls `json:"-"`
+}
+
+// cachePolls remembers whether the newUpdates polls (GetLimit) have seen every append.
+// It is read and written under the cache lock.
+type cachePolls struct {
+	last      uint64 // clockTick of the latest poll, 0 when nobody has polled yet
+	appended  bool   // a row arrived after the latest poll
+	polledAll bool   // the all-symbols scope has been polled at least once
+	unseen    int    // polled scopes that got a row since their own latest poll
+}
+
+// allSeenBefore reports that every row was already polled, and polled before the given tick.
+// A future created at that tick has nothing to be woken for: Append comes before Resolve, so
+// a consumer can poll the new rows, ask for the next update, and only then be woken by the
+// Resolve of the rows it already has.
+func (c *BaseCache) allSeenBefore(tick uint64) (seen bool) {
+	c.submit(func() {
+		p := &c.polls
+		seen = p.last != 0 && p.last < tick && !p.appended && p.unseen == 0
+	})
+	return seen
 }
 
 func NewBaseCache(MaxSize int) *BaseCache {
@@ -210,8 +232,10 @@ func NewArrayCache(MaxSize any) *ArrayCache {
 // seenUpdatesBySymbol and newUpdatesBySymbol gets the set size — same as Cache.ts.
 // Plain ArrayCache just increments the int. Runs under the cache lock.
 func (c *ArrayCache) trackAppendLocked(key string, distinctId string) {
+	c.polls.appended = true
 	if c.clearAllUpdates {
 		c.clearAllUpdates = false
+		c.polls.unseen++
 		// the global poll consumes only the global scope: the symbol-scoped
 		// seen sets, counts and pending flags belong to the symbol consumers
 		c.allNewUpdates = 0
@@ -225,6 +249,7 @@ func (c *ArrayCache) trackAppendLocked(key string, distinctId string) {
 		}
 		if c.clearUpdatesBySymbol[key] {
 			c.clearUpdatesBySymbol[key] = false
+			c.polls.unseen++
 			idSet.Clear()
 		}
 		idSet.Add(distinctId)
@@ -244,6 +269,7 @@ func (c *ArrayCache) trackAppendLocked(key string, distinctId string) {
 	}
 	if c.clearUpdatesBySymbol[key] {
 		c.clearUpdatesBySymbol[key] = false
+		c.polls.unseen++
 		c.newUpdatesBySymbol[key] = 0
 	}
 	c.newUpdatesBySymbol[key]++
@@ -382,6 +408,7 @@ func (c *ArrayCache) clearOwned() {
 	c.clearUpdatesBySymbol = make(map[string]bool)
 	c.allNewUpdates = 0
 	c.clearAllUpdates = false
+	c.polls = cachePolls{}
 }
 
 // ToArray implements the ArrayCache interface (defined in exchange.go).
@@ -416,7 +443,13 @@ func (c *ArrayCache) getLimitOwned(symbol any, limit *int64) *int64 {
 	// a typed nil pointer is not == nil, so symbol must be normalized
 	// or an absent symbol reads as present and truncates the result
 	symbol = derefScalar(symbol)
+	c.polls.last = clockTick()
+	c.polls.appended = false
 	if symbol == nil {
+		if c.polls.polledAll && !c.clearAllUpdates {
+			c.polls.unseen--
+		}
+		c.polls.polledAll = true
 		allNewUpdates := c.allNewUpdates
 		newUpdatesValue = &allNewUpdates
 		c.clearAllUpdates = true
@@ -424,6 +457,9 @@ func (c *ArrayCache) getLimitOwned(symbol any, limit *int64) *int64 {
 		sym := fmt.Sprint(symbol)
 		if count, found := c.newUpdatesBySymbol[sym]; found {
 			newUpdatesValue = &count
+		}
+		if seen, polled := c.clearUpdatesBySymbol[sym]; polled && !seen {
+			c.polls.unseen--
 		}
 		c.clearUpdatesBySymbol[sym] = true
 	}
@@ -452,6 +488,9 @@ func (c *ArrayCache) removeOwned(symbol string) {
 
 	delete(c.newUpdatesBySymbol, symbol)
 	delete(c.seenUpdatesBySymbol, symbol)
+	if seen, polled := c.clearUpdatesBySymbol[symbol]; polled && !seen {
+		c.polls.unseen--
+	}
 	delete(c.clearUpdatesBySymbol, symbol)
 
 	// Filter out items with this symbol from Data
@@ -525,6 +564,7 @@ func (c *ArrayCacheByTimestamp) appendOwned(item any) {
 
 	// the update bookkeeping runs on BOTH paths (mirrors Cache.ts): a re-sent
 	// candle is still an update of that timestamp
+	c.polls.appended = true
 	if c.clearUpdates {
 		c.clearUpdates = false
 		c.sizeTracker = NewSet()
@@ -591,6 +631,7 @@ func (c *ArrayCacheByTimestamp) clearOwned() {
 	c.sizeTracker = NewSet()
 	c.newUpdates = 0
 	c.clearUpdates = false
+	c.polls = cachePolls{}
 }
 
 func (c *ArrayCacheByTimestamp) ToArray() []any {
@@ -614,6 +655,8 @@ func (c *ArrayCacheByTimestamp) GetLimit(symbol any, limit *int64) *int64 {
 
 // getLimitOwned answers the poll under the cache lock and flags the deferred reset.
 func (c *ArrayCacheByTimestamp) getLimitOwned(symbol any, limit *int64) *int64 {
+	c.polls.last = clockTick()
+	c.polls.appended = false
 	c.clearUpdates = true
 	count := int64(c.newUpdates)
 	if limit != nil && *limit < count {

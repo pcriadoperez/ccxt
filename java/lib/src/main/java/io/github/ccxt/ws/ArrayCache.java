@@ -68,6 +68,15 @@ public class ArrayCache extends ArrayList<Object> {
     protected final ConcurrentHashMap<String, Boolean> clearUpdatesBySymbol = new ConcurrentHashMap<String, Boolean>();
     protected volatile int allNewUpdates = 0;
     protected volatile boolean clearAllUpdates = false;
+    // whether the newUpdates polls (getLimit) have seen every append; guarded by this
+    /** {@link Future#tick} of the latest poll, 0 when nobody has polled yet. */
+    private long lastPoll = 0;
+    /** A row arrived after the latest poll. */
+    private boolean appendedSincePoll = false;
+    /** The all-symbols scope has been polled at least once. */
+    private boolean polledAll = false;
+    /** Polled scopes that got a row since their own latest poll. */
+    private int unseenScopes = 0;
     /** true when {@link #seenUpdatesBySymbol} tracks distinct ids/sides per symbol. */
     protected boolean nestedNewUpdatesBySymbol = false;
 
@@ -183,6 +192,7 @@ public class ArrayCache extends ArrayList<Object> {
         this.clearUpdatesBySymbol.clear();
         this.allNewUpdates = 0;
         this.clearAllUpdates = false;
+        this.forgetPolls();
     }
 
     /**
@@ -196,12 +206,19 @@ public class ArrayCache extends ArrayList<Object> {
      */
     public synchronized Long getLimit(String symbol, Long limit) {
         Integer newUpdatesValue;
+        this.notePoll();
         if (symbol == null) {
+            if (this.polledAll && !this.clearAllUpdates) {
+                this.unseenScopes--;
+            }
+            this.polledAll = true;
             newUpdatesValue = this.allNewUpdates;
             this.clearAllUpdates = true;
         } else {
             newUpdatesValue = this.newUpdatesBySymbol.get(symbol);
-            this.clearUpdatesBySymbol.put(symbol, Boolean.TRUE);
+            if (Boolean.FALSE.equals(this.clearUpdatesBySymbol.put(symbol, Boolean.TRUE))) {
+                this.unseenScopes--;
+            }
         }
         if (newUpdatesValue == null) {
             return limit;
@@ -240,9 +257,41 @@ public class ArrayCache extends ArrayList<Object> {
         return limit;
     }
 
+    /**
+     * True when every row was already polled, and polled before the given tick. A future created
+     * at that tick has nothing to be woken for: append comes before resolve, so a consumer can
+     * poll the new rows, ask for the next update, and only then be woken by the resolve of the
+     * rows it already has.
+     */
+    synchronized boolean allSeenBefore(long tick) {
+        return this.lastPoll != 0 && this.lastPoll < tick && !this.appendedSincePoll && this.unseenScopes == 0;
+    }
+
+    void notePoll() {
+        this.lastPoll = Future.tick();
+        this.appendedSincePoll = false;
+    }
+
+    void noteAppend() {
+        this.appendedSincePoll = true;
+    }
+
+    void noteUnseenScope() {
+        this.unseenScopes++;
+    }
+
+    void forgetPolls() {
+        this.lastPoll = 0;
+        this.appendedSincePoll = false;
+        this.polledAll = false;
+        this.unseenScopes = 0;
+    }
+
     /** Performs the reset that a previous {@link #getLimit} only flagged (Cache.ts:93-102). */
     void applyDeferredResets() {
+        this.noteAppend();
         if (this.clearAllUpdates) {
+            this.unseenScopes++;
             this.clearAllUpdates = false;
             // the global poll consumes only the global scope: the symbol-scoped
             // seen sets, counts and pending flags belong to the symbol consumers
@@ -270,6 +319,7 @@ public class ArrayCache extends ArrayList<Object> {
         this.applyDeferredResets();
         if (Boolean.TRUE.equals(this.clearUpdatesBySymbol.get(key))) {
             this.clearUpdatesBySymbol.put(key, Boolean.FALSE);
+            this.noteUnseenScope();
             this.newUpdatesBySymbol.put(key, 0);
         }
         Integer previous = this.newUpdatesBySymbol.get(key);
@@ -320,6 +370,7 @@ public class ArrayCache extends ArrayList<Object> {
         @Override
         public synchronized Long getLimit(String symbol, Long limit) {
             this.clearUpdates = true;
+            this.notePoll();
             if (limit == null) {
                 return (long) this.timestampNewUpdates;
             }
@@ -356,6 +407,7 @@ public class ArrayCache extends ArrayList<Object> {
                 }
                 this.add(item);
             }
+            this.noteAppend();
             if (this.clearUpdates) {
                 this.clearUpdates = false;
                 this.sizeTracker.clear();
@@ -466,6 +518,7 @@ public class ArrayCache extends ArrayList<Object> {
             }
             if (Boolean.TRUE.equals(this.clearUpdatesBySymbol.get(key))) {
                 this.clearUpdatesBySymbol.put(key, Boolean.FALSE);
+                this.noteUnseenScope();
                 idSet.clear();
             }
             // an exchange may update the same id twice — count it once per window

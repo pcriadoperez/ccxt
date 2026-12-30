@@ -2,6 +2,7 @@ package io.github.ccxt.ws;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Promise-like wrapper around CompletableFuture with explicit resolve/reject.
@@ -12,6 +13,16 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Each messageHash gets a Future that resolves when matching data arrives.
  */
 public class Future {
+
+    /** Orders futures against cache polls, see {@link ArrayCache#allSeenBefore}. */
+    private static final AtomicLong CLOCK = new AtomicLong();
+
+    static long tick() {
+        return CLOCK.incrementAndGet();
+    }
+
+    /** {@link #tick} at creation. */
+    final long created = tick();
 
     private final CompletableFuture<Object> completableFuture;
 

@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -120,7 +121,13 @@ func (this *Client) Resolve(data any, subHash any) any {
 
 	// the store takes the future out before it is resolved here, so a second
 	// message for the same hash finds no consumer and cannot deliver twice
-	if reply := this.storeCall(storeSettle, hash, func(f *Future) { f.Resolve(data) }); reply.ok {
+	// a list cache whose rows the waiting consumer has already read keeps the future
+	// pending: waking it would deliver the same rows again
+	settle := settleOp{settle: func(f *Future) { f.Resolve(data) }}
+	if cache, ok := data.(interface{ allSeenBefore(uint64) bool }); ok && !reflect.ValueOf(data).IsNil() {
+		settle.keep = func(f *Future) bool { return cache.allSeenBefore(f.created) }
+	}
+	if reply := this.storeCall(storeSettle, hash, settle); reply.ok {
 		reply.value.(*Future).Resolve(data)
 	}
 	return data
@@ -159,7 +166,7 @@ func (this *Client) Reject(err any, messageHash ...any) {
 	if !ok {
 		panic(fmt.Sprintf("messageHash must be a string, got %T: %v", messageHash[0], messageHash[0]))
 	}
-	if reply := this.storeCall(storeSettle, hash, func(f *Future) { rejectFuture(f, err) }); reply.ok || reply.count > 0 {
+	if reply := this.storeCall(storeSettle, hash, settleOp{settle: func(f *Future) { rejectFuture(f, err) }}); reply.ok || reply.count > 0 {
 		if reply.ok {
 			rejectFuture(reply.value, err)
 		}
@@ -948,6 +955,12 @@ type storeOp struct {
 	reply chan storeReply
 }
 
+// settleOp is the value of a storeSettle: how to settle the future, and optionally when not to.
+type settleOp struct {
+	settle func(*Future)
+	keep   func(*Future) bool
+}
+
 type storeReply struct {
 	value any
 	ok    bool
@@ -1037,13 +1050,18 @@ func (this *clientStore) own() {
 			op.reply <- storeReply{}
 		case storeSettle:
 			// take the future; inside a handler queue its settle instead (count 1)
+			// or leave it waiting when there is nothing new for it
 			future, ok := futures[op.hash]
+			settle := op.value.(settleOp)
+			if ok && settle.keep != nil && settle.keep(future) {
+				op.reply <- storeReply{}
+				continue
+			}
 			if ok {
 				delete(futures, op.hash)
 				this.publish(futures)
 				if dispatching {
-					settle := op.value.(func(*Future))
-					deferred = append(deferred, func() { settle(future) })
+					deferred = append(deferred, func() { settle.settle(future) })
 					op.reply <- storeReply{count: 1}
 					continue
 				}

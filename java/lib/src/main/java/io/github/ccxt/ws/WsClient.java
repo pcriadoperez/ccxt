@@ -286,8 +286,14 @@ public class WsClient {
         String messageHash = messageHash2.toString();
         Future f;
         synchronized (futuresSync) {
-            f = futuresMap().remove(messageHash);
             rejectionsMap().remove(messageHash); // clear any stale rejection for this hash
+            // a list cache whose rows the waiting consumer has already read keeps the future
+            // pending: waking it would deliver the same rows again
+            f = futuresMap().get(messageHash);
+            if (f != null && content instanceof ArrayCache cache && cache.allSeenBefore(f.created)) {
+                return;
+            }
+            futuresMap().remove(messageHash);
         }
         if (f != null) {
             final Future done = f;

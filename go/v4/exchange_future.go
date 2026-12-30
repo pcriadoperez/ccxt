@@ -1,5 +1,7 @@
 package ccxt
 
+import "sync/atomic"
+
 // Future is a one-shot promise
 //	- once resolved or rejected its channel is closed and subsequent Resolve/Reject calls are ignored.
 //	- matches the minimal API the generated WS code expects: Resolve(...).
@@ -34,18 +36,25 @@ type futureState struct {
 	subs     []chan AsyncResult[any]
 }
 
+// clock orders futures against cache polls, see BaseCache.allSeenBefore
+var clock atomic.Uint64
+
+func clockTick() uint64 { return clock.Add(1) }
+
 type Future struct {
-	result chan any
-	err    chan any
-	state  chan futureState
+	created uint64 // clockTick at creation
+	result  chan any
+	err     chan any
+	state   chan futureState
 }
 
 // Create new Future
 func NewFuture() *Future {
 	future := &Future{
-		result: make(chan any, 1),
-		err:    make(chan any, 1),
-		state:  make(chan futureState, 1),
+		created: clockTick(),
+		result:  make(chan any, 1),
+		err:     make(chan any, 1),
+		state:   make(chan futureState, 1),
 	}
 	future.state <- futureState{}
 	return future
