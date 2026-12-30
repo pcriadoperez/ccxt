@@ -1012,6 +1012,44 @@ export default class lbank extends lbankRest {
         client.resolve (orderbook, messageHash);
     }
 
+    /**
+     * @ignore
+     * @method
+     * @name lbank#rejectRefusedMarket
+     * @description rejects the calls that wait for a refused market and forgets their subscriptions, so that the next call subscribes again
+     * @param {Client} client the websocket client
+     * @param {string} marketId the market id that the exchange refused
+     * @param {object} error the error to reject with
+     * @returns {bool} true if something was waiting for or subscribed to that market
+     */
+    rejectRefusedMarket (client: Client, marketId: string, error: any): boolean {
+        const symbol = this.safeSymbol (marketId);
+        const subscriptionsByHash: Dict = client.subscriptions;
+        const subscriptionHashes = Object.keys (subscriptionsByHash);
+        let found = false;
+        for (let i = 0; i < subscriptionHashes.length; i++) {
+            const subscriptionHash = subscriptionHashes[i];
+            const delimited = subscriptionHash + ':';
+            if ((delimited.indexOf (':' + symbol + ':') >= 0) || (delimited.indexOf (':' + marketId + ':') >= 0)) {
+                found = true;
+                if (subscriptionHash in client.subscriptions) {
+                    delete client.subscriptions[subscriptionHash];
+                }
+            }
+        }
+        // only waiting calls are rejected, an error for any other hash would be kept and fail the retry
+        const messageHashes = this.findMessageHashes (client, '');
+        for (let i = 0; i < messageHashes.length; i++) {
+            const messageHash = this.safeString (messageHashes, i, '');
+            const delimitedHash = messageHash + ':';
+            if ((delimitedHash.indexOf (':' + symbol + ':') >= 0) || (delimitedHash.indexOf (':' + marketId + ':') >= 0)) {
+                found = true;
+                client.reject (error, messageHash);
+            }
+        }
+        return found;
+    }
+
     handleErrorMessage (client: Client, message: Dict): boolean {
         //
         //    {
@@ -1021,9 +1059,28 @@ export default class lbank extends lbankRest {
         //        TS: '2024-01-16T08:09:43.314'
         //    }
         //
+        //    {
+        //        SERVER: 'V2',
+        //        message: 'Invalid order pairs:[nope_usdt],remoteIp is: [127.0.0.1]',
+        //        status: 'error',
+        //        TS: '2026-12-31T07:40:19.586'
+        //    }
+        //
         const errMsg = this.safeString (message, 'message', '');
         const error = new ExchangeError (this.id + ' ' + errMsg);
-        client.reject (error);
+        let found = false;
+        if (errMsg.indexOf ('Invalid order pairs:[') >= 0) {
+            const parts = errMsg.split ('[');
+            const rest = this.safeString (parts, 1, '');
+            const restParts = rest.split (']');
+            const marketId = this.safeString (restParts, 0);
+            if (marketId !== undefined) {
+                found = this.rejectRefusedMarket (client, marketId, error);
+            }
+        }
+        if (!found) {
+            client.reject (error);
+        }
         return false;
     }
 
