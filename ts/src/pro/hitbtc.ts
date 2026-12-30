@@ -1071,7 +1071,7 @@ export default class hitbtc extends hitbtcRest {
         //    }
         //
         if (this.orders === undefined) {
-            const limit = this.safeInteger (this.options, 'ordersLimit');
+            const limit = this.safeInteger (this.options, 'ordersLimit', 1000);
             this.orders = new ArrayCacheBySymbolById (limit);
         }
         const dataDict = this.safeDict (message, 'params');
