@@ -1,0 +1,118 @@
+// Venues, connectors, privacy map, words/code slider, downloads.
+import { $, $$, still, whenSeen } from './market.js';
+import { VENUES } from './venues-data.js';
+
+// ---- venues
+const KINDS = [['', 'Everything'], ['s', 'Spot'], ['m', 'Margin'], ['p', 'Perpetuals'], ['f', 'Dated futures'], ['o', 'Options'], ['e', 'Prediction markets']];
+const NOTES = { s: 'Buy and own the coin itself.', m: 'Buy with borrowed money. Losses grow too.', p: 'Bet on the price going up or down, with no end date.', f: 'Agree on a price now, settle on a set date.', o: 'Pay for the right to buy or sell later at a set price.', e: 'Trade the odds of real events, from rate decisions to Bitcoin closing above a level.' };
+const KNOWN = 'Binance,Bitfinex,Bitget,Bitstamp,Bybit,Coinbase Advanced,Crypto.com,Deribit,dYdX,Gate,Gemini,HTX,Hyperliquid,Kalshi,Kraken,KuCoin,Lighter,MEXC Global,OKX,Paradex,Polymarket,Predict.fun,Upbit,WOO X'.split(',');
+const wall = $('#wall'), count = $('#venue-n');
+wall.innerHTML = VENUES.map(([n, k]) => `<li data-k="${k}"${KNOWN.includes(n) ? ' class="known"' : ''}>${n}</li>`).join('');
+$('#kinds').innerHTML = KINDS.map(([k, n], i) => `<button type="button" data-k="${k}" aria-pressed="${!i}">${n}</button>`).join('');
+$('#kinds').onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const from = new Map([...wall.children].map((li) => [li, li.getBoundingClientRect()]));
+    $$('#kinds button').forEach((o) => o.setAttribute('aria-pressed', o === b));
+    let c = 0; for (const li of wall.children) { const on = li.dataset.k.includes(b.dataset.k); li.classList.toggle('dim', !on); c += on; }
+    wall.classList.toggle('picked', !!b.dataset.k); count.textContent = c; $('#kind-note').textContent = NOTES[b.dataset.k] ?? '';
+    if (!still) for (const [li, o] of from) { const r = li.getBoundingClientRect(); if (r.width && o.width) li.animate([{ transform: `translate(${o.left - r.left}px, ${o.top - r.top}px)` }, { transform: 'none' }], { duration: 480, easing: 'cubic-bezier(.3,.9,.3,1)' }); }
+};
+$('#wall-all').onclick = () => wall.classList.add('all');
+count.textContent = VENUES.length;
+
+// ---- connectors: each plugged source adds a clause to one instruction
+const PLUGS = [
+    { id: 'news', name: 'News feed', clause: 'When a headline mentions Solana', on: true },
+    { id: 'chain', name: 'On-chain data', clause: 'and a large wallet moves coins to an exchange', on: true },
+    { id: 'cal', name: 'Your calendar', clause: 'unless I am in a meeting' },
+    { id: 'sheet', name: 'A spreadsheet', clause: 'write the reason in my trading journal' },
+    { id: 'own', name: 'Your own server', clause: 'and score it with my model first' },
+];
+const jacks = $('#jacks'), rule = $('#rule'), cables = $('#cables');
+jacks.innerHTML = PLUGS.map((p) => `<button type="button" data-id="${p.id}" aria-pressed="${!!p.on}"><i></i>${p.name}</button>`).join('');
+function patch () {
+    const get = (id) => PLUGS.find((p) => p.id === id), rows = [], tail = [];
+    const add = (to, id, text) => { if (get(id).on) to.push([text ?? get(id).clause, id]); };
+    add(rows, 'news'); add(rows, 'chain', get('news').on ? undefined : 'When a large wallet moves coins to an exchange');
+    if (!rows.length) rows.push(['When SOL moves 3% in an hour']);
+    rows[rows.length - 1][0] += ',';
+    tail.push(['show me the SOL chart']); add(tail, 'own'); add(tail, 'cal'); tail[tail.length - 1][0] += '.';
+    if (get('sheet').on) tail.push(['If I trade it,'], [get('sheet').clause + '.', 'sheet']);
+    rule.innerHTML = [...rows, ...tail].map(([t, id]) => (id ? `<mark data-id="${id}">${t}</mark>` : `<span>${t}</span>`)).join('');
+    requestAnimationFrame(wire);
+}
+function wire () {
+    const o = cables.getBoundingClientRect(); if (!o.width) return;
+    cables.setAttribute('viewBox', `0 0 ${o.width} ${o.height}`);
+    cables.innerHTML = $$('mark', rule).map((m) => {
+        const a = $(`[data-id=${m.dataset.id}] i`, jacks).getBoundingClientRect(), b = m.getClientRects()[0];
+        const x1 = a.left + a.width / 2 - o.left, y1 = a.top + a.height / 2 - o.top, x2 = b.left - o.left - 3, y2 = b.top + b.height / 2 - o.top, sag = Math.abs(y2 - y1) * 0.2 + 46;
+        return `<path d="M${x1} ${y1}C${x1 + 90} ${y1 + sag},${x2 - 90} ${y2 + sag},${x2} ${y2}"/><circle cx="${x2}" cy="${y2}" r="6"/>`;
+    }).join('');
+}
+jacks.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const p = PLUGS.find((x) => x.id === b.dataset.id); p.on = !p.on; b.setAttribute('aria-pressed', p.on); patch(); };
+patch();
+
+// ---- privacy: which model, and what leaves the computer
+const MODELS = [
+    { name: 'Ollama', local: true }, { name: 'LM Studio', local: true }, { name: 'Claude' }, { name: 'ChatGPT' }, { name: 'DeepSeek' }, { name: 'Gemini' }, { name: 'Grok' }, { name: 'OpenRouter' }, { name: 'Any OpenAI-compatible server' },
+];
+const map = $('#map'), lines = $('#map-lines');
+$('#models').innerHTML = MODELS.map((m, i) => `<button type="button" data-i="${i}" aria-pressed="${!i}">${m.name}</button>`).join('');
+function model (i) {
+    const m = MODELS[i]; $$('#models button').forEach((b, k) => b.setAttribute('aria-pressed', k === i));
+    map.dataset.ai = m.local ? 'in' : 'out'; $('#ai-node b').textContent = m.name;
+    $('#ai-node span').textContent = m.local ? 'Runs on your own chip' : 'Thinks, never holds a key';
+    $('#model-note').textContent = m.local ? 'A model on your own computer: nothing you type goes to an AI company.' : m.name.startsWith('Any') ? 'Your messages go to that server, wherever you host it. Your keys do not.' : `A cloud model: your messages go to ${m.name}. Your keys do not.`;
+    $(m.local ? '#zone-in' : '#zone-out').append($('#ai-node'));
+    $('#leaves').innerHTML = [['Signed orders', 'to the exchanges you connect'], m.local ? null : ['Your messages and what the AI looks up', `to ${m.name === 'Any OpenAI-compatible server' ? 'the server you typed in' : m.name}`], ['The screen, encrypted', 'to your own phone, if you pair one']].filter(Boolean).map(([a, b]) => `<li><b>${a}</b> ${b}</li>`).join('');
+    requestAnimationFrame(links);
+}
+function links () {
+    const o = map.getBoundingClientRect(); lines.setAttribute('viewBox', `0 0 ${o.width} ${o.height}`);
+    const box = (id) => { const r = $(id).getBoundingClientRect(); return { l: r.left - o.left, r: r.right - o.left, t: r.top - o.top, b: r.bottom - o.top, x: r.left - o.left + r.width / 2, y: r.top - o.top + r.height / 2 }; };
+    const app = box('#app-node'), join = (id, c) => {
+        const b = box(id);
+        let d;
+        if (b.l > app.r) { const m = (app.r + b.l) / 2; d = `M${app.r} ${app.y}C${m} ${app.y},${m} ${b.y},${b.l} ${b.y}`; }
+        else if (b.r < app.l) { const m = (app.l + b.r) / 2; d = `M${b.r} ${b.y}C${m} ${b.y},${m} ${app.y},${app.l} ${app.y}`; }
+        else { const y1 = b.t > app.b ? app.b : app.t, y2 = b.t > app.b ? b.t : b.b, m = (y1 + y2) / 2; d = `M${app.x} ${y1}C${app.x} ${m},${b.x} ${m},${b.x} ${y2}`; }
+        return `<path class="${c}" d="${d}"/>`;
+    };
+    lines.innerHTML = join('#key-node', 'still') + join('#ai-node', 'flow') + join('#ex-node', 'flow') + join('#ph-node', 'flow');
+}
+$('#models').onclick = (e) => { const b = e.target.closest('button'); if (b) model(+b.dataset.i); };
+model(0);
+const shapes = new ResizeObserver(() => { links(); wire(); }); shapes.observe(map); shapes.observe($('#patch'));
+document.fonts?.ready.then(() => { links(); wire(); });
+
+// ---- words and code: each phrase lights the lines behind it
+const pair = $('#pair'), parts = $$('.words [data-k]', pair);
+let step = 0, timer = 0;
+const light = (k) => $$('[data-k]', pair).forEach((e) => { e.classList.toggle('on', e.dataset.k === k); if (e.tagName === 'BUTTON') e.setAttribute('aria-pressed', e.dataset.k === k); });
+const pick = (e) => { const b = e.target.closest('[data-k]'); if (b) { clearInterval(timer); light(b.dataset.k); } };
+for (const n of ['click', 'pointerover', 'focusin']) pair.addEventListener(n, pick);
+light('line');
+if (!still) whenSeen(pair, () => { timer = setInterval(() => { step = (step + 1) % parts.length; light(parts[step].dataset.k); }, 1900); });
+
+// ---- film
+const film = $('#film'), play = $('#film-play');
+play.onclick = () => { play.hidden = true; film.controls = true; film.play().catch(() => { play.hidden = false; }); };
+
+// ---- downloads. Nothing is published yet, so the buttons say so.
+const ua = navigator.userAgent, os = /android/i.test(ua) ? 'android' : /iphone|ipad/i.test(ua) ? 'ios' : /windows/i.test(ua) ? 'win' : 'mac';
+$$('[data-main]').forEach((b) => { const w = { win: ['Download for Windows', 'win'], mac: ['Download for Mac', 'mac'] }[os] ?? ['Get the app', 'pick']; b.querySelector('span').textContent = w[0]; b.dataset.get = w[1]; });
+if (os === 'ios' || os === 'android') document.body.dataset.os = os;
+const box = $('#soon'), NAMES = { mac: 'The Mac download', win: 'The Windows download', ios: 'The iPhone app', android: 'The Android app' };
+document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-get]'); if (!b) return;
+    e.preventDefault();
+    if (b.dataset.get === 'pick') { $('#download').scrollIntoView({ behavior: still ? 'auto' : 'smooth' }); return; }
+    $('#soon-t').textContent = `${NAMES[b.dataset.get]} is not out yet`; box.showModal();
+});
+box.addEventListener('click', (e) => { if (e.target === box || e.target.closest('button')) box.close(); });
+
+// ---- menu
+const nav = $('header nav'), burger = $('#burger');
+burger.onclick = () => { const o = nav.classList.toggle('open'); burger.setAttribute('aria-expanded', o); };
+nav.addEventListener('click', () => { nav.classList.remove('open'); burger.setAttribute('aria-expanded', false); });
