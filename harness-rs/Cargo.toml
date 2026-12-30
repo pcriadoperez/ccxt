@@ -9,9 +9,15 @@ debug = false
 opt-level = 1
 [profile.release]
 opt-level = 3
-lto = "thin"
 codegen-units = 8
 strip = "symbols"
+# All exchanges at full optimisation need more memory than most laptops have. Their code waits for the network, so
+# it gains nothing from it. The engine, the script runtime and the drawing stay at full optimisation.
+[profile.release.package]
+ccxt = { opt-level = 1, codegen-units = 32 }
+ccxt-base = { opt-level = 1, codegen-units = 32 }
+ccxt-pro = { opt-level = 1, codegen-units = 32 }
+ccxt-prediction = { opt-level = 1, codegen-units = 32 }
 
 # Quick optimised builds while developing: cargo build --profile quick --no-default-features --features few
 [profile.quick]

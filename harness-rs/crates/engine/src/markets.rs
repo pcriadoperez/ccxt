@@ -178,6 +178,13 @@ impl Listener {
     pub fn value(&self) -> Option<Feed> {
         self.stream.value.lock().unwrap().clone()
     }
+    /// Waits for something new. False once the stream is gone.
+    pub async fn changed(&mut self) -> bool {
+        !matches!(self.changed.recv().await, Err(broadcast::error::RecvError::Closed))
+    }
+    pub fn error(&self) -> Option<String> {
+        self.stream.error.lock().unwrap().clone()
+    }
     /// Waits for the next change and returns the newest value.
     pub async fn next(&mut self) -> Option<Feed> {
         if let Err(broadcast::error::RecvError::Closed) = self.changed.recv().await {

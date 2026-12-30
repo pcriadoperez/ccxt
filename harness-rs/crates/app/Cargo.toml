@@ -9,9 +9,26 @@ publish = false
 name = "ccxt-harness-rs"
 path = "src/main.rs"
 
+[features]
+default = ["all"]
+all = ["harness-engine/all"]
+few = ["harness-engine/few"]
+# Compiles the shaders when the app starts, for Macs without the full Xcode.
+runtime_shaders = ["gpui_platform/runtime_shaders"]
+
 [dependencies]
-harness-engine = { path = "../engine" }
+harness-engine = { path = "../engine", default-features = false }
 gpui = "0.3"
-gpui_platform = { version = "0.3", features = ["font-kit"] }
 gpui-component = "1.2"
+gpui-base = "1.2"
 gpui-kit-assets = "1.2"
+anyhow = "1"
+tokio = { version = "1", features = ["rt", "sync"] }
+serde_json = "1"
+chrono = "0.4"
+image = { version = "0.25", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { version = "0.3", features = ["font-kit", "x11", "wayland"] }
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+gpui_platform = { version = "0.3", features = ["font-kit"] }

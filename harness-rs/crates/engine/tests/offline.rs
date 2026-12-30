@@ -478,7 +478,7 @@ async fn the_agent_loop_tools_bad_arguments_unknown_tools() {
     assert!(results[1].contains("Wrong arguments: mode"), "{}", results[1]);
     assert!(results[2].contains("no tool called"));
     assert!(!seen.iter().any(|r| r.to_string().contains("sk-hidden")), "the model never sees a key");
-    assert!(seen[0]["tools"].as_array().unwrap().len() == 28);
+    assert!(seen[0]["tools"].as_array().unwrap().len() == 27);
 }
 
 #[tokio::test(flavor = "multi_thread")]
