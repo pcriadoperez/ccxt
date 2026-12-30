@@ -43,6 +43,22 @@ pub struct ClientState {
 
 type Outgoing = (Message, Option<oneshot::Sender<()>>);
 
+/// Schedule of the exchange-level keep-alive: the frame the venue's `ping`
+/// method builds (TS `Client.onPingInterval` sends `this.ping (this)` every
+/// `keepAlive` ms). Some venues close a socket that sends only protocol Pings,
+/// e.g. bitget expects the text `"ping"` and disconnects after ~2 minutes
+/// without it. The frame is built by the exchange drive loop, which owns the
+/// venue, so the connection only tracks when the last one went out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum AppPing {
+    /// No watch has asked yet, the first ping is one interval after that.
+    Unarmed,
+    Since { last: std::time::Instant, every: std::time::Duration },
+    /// The venue has no `ping` method: the protocol Ping task alone keeps
+    /// the connection alive.
+    Disabled,
+}
+
 /// Per-connection state. Created, mutated and dropped only on the client
 /// store's owner thread, so nothing here is behind a lock.
 struct ClientCore {
@@ -85,6 +101,9 @@ struct ClientCore {
     closed: bool,
     last_pong_ms: i64,
     keep_alive_ms: Option<i64>,
+    /// When the exchange's own keep-alive message is next due, see
+    /// `ClientState::app_ping_wait`.
+    app_ping: AppPing,
     /// Static-WS-test mock transport. When `mock` is set, `send_text` records the
     /// (JSON-parsed) outgoing frame into `mock_sent` instead of relying on a
     /// socket, and no real connection is ever opened. `ws_test_completed` is the
@@ -586,6 +605,43 @@ impl ClientState {
         self.with(move |c| c.keep_alive_ms = Some(ms));
     }
 
+    /// Time left until the exchange keep-alive message is due at `now`,
+    /// `Duration::ZERO` once it is, `None` when the venue has none. The first
+    /// call starts the schedule, like the TS `setInterval`. The interval is
+    /// `default`, unless the venue set `client.keepAlive` (kucoin).
+    pub fn app_ping_wait(&self, now: std::time::Instant, default: std::time::Duration) -> Option<std::time::Duration> {
+        self.with(move |c| {
+            let every = match c.keep_alive_ms {
+                Some(ms) if ms > 0 => std::time::Duration::from_millis(ms as u64),
+                _ => default,
+            };
+            let last = match c.app_ping {
+                AppPing::Disabled => return None,
+                AppPing::Unarmed => now,
+                AppPing::Since { last, .. } => last,
+            };
+            c.app_ping = AppPing::Since { last, every };
+            Some((last + every).saturating_duration_since(now))
+        })
+    }
+
+    /// Claim the keep-alive message due at `now`. The next one is an interval
+    /// later, so two loops driving one connection send it once per interval.
+    pub fn try_claim_app_ping(&self, now: std::time::Instant) -> bool {
+        self.with(move |c| match c.app_ping {
+            AppPing::Since { last, every } if last + every <= now => {
+                c.app_ping = AppPing::Since { last: now, every };
+                true
+            }
+            _ => false,
+        })
+    }
+
+    /// The venue builds no keep-alive message, stop asking for one.
+    pub fn disable_app_ping(&self) {
+        self.with(|c| c.app_ping = AppPing::Disabled);
+    }
+
     /// Drop resolved/rejected/subscription/future state,
     /// e.g. after a reconnect so stale hashes don't resolve new waiters.
     /// Internal wipe only — the transpiled `client.reset(error)` goes through
@@ -1036,6 +1092,7 @@ fn ensure_slot(url: &str) -> Arc<ClientState> {
             closed: false,
             last_pong_ms: now_ms(),
             keep_alive_ms: None,
+            app_ping: AppPing::Unarmed,
             mock: false,
             mock_sent: Vec::new(),
             ws_test_completed: false,
@@ -1089,6 +1146,7 @@ pub fn mock_setup(url: &str) {
         // reading) so they don't leak an extra handler dispatch / sent frame.
         core.incoming.clear();
         core.ws_test_completed = false;
+        core.app_ping = AppPing::Unarmed;
     });
 }
 pub fn mock_inject(url: &str, msg: Value) {
@@ -1954,6 +2012,129 @@ mod tests {
         // First streamed ticker.
         assert_eq!(result, Value::Str("100.5".into()));
         drop_client(&url);
+    }
+
+    // The exchange keep-alive schedule mirrors the TS `setInterval`: the
+    // first ping is one interval after the first watch, the next one an
+    // interval after each send, and a venue without `ping` is never asked
+    // again.
+    #[test]
+    fn app_ping_schedule() {
+        let url = "ws://app-ping.test";
+        mock_setup(url);
+        let client = get_client(url).expect("mock client");
+        let secs = std::time::Duration::from_secs;
+        let t0 = std::time::Instant::now();
+        assert_eq!(client.app_ping_wait(t0, secs(30)), Some(secs(30)));
+        assert_eq!(client.app_ping_wait(t0 + secs(10), secs(30)), Some(secs(20)));
+        assert!(!client.try_claim_app_ping(t0 + secs(10)), "not due yet");
+        let t1 = t0 + secs(31);
+        assert_eq!(client.app_ping_wait(t1, secs(30)), Some(secs(0)));
+        assert!(client.try_claim_app_ping(t1));
+        assert!(!client.try_claim_app_ping(t1), "claimed once per interval");
+        assert_eq!(client.app_ping_wait(t1, secs(30)), Some(secs(30)));
+        // `client.keepAlive = pingInterval` wins over the default
+        client.set_keep_alive(18_000);
+        assert_eq!(client.app_ping_wait(t1, secs(30)), Some(secs(18)));
+        client.disable_app_ping();
+        assert_eq!(client.app_ping_wait(t1 + secs(30), secs(30)), None);
+        assert!(!client.try_claim_app_ping(t1 + secs(30)));
+        drop_client(url);
+    }
+
+    // A Core with an optional venue `ping`, for the exchange keep-alive. Its
+    // `handle_message` resolves "ticker" like `TestWsCore`, so a watch returns
+    // once a frame is injected.
+    struct PingCore {
+        exchange: crate::exchange::Exchange,
+        ping: Option<&'static str>,
+    }
+    impl std::ops::Deref for PingCore {
+        type Target = crate::exchange::Exchange;
+        fn deref(&self) -> &Self::Target {
+            &self.exchange
+        }
+    }
+    impl std::ops::DerefMut for PingCore {
+        fn deref_mut(&mut self) -> &mut Self::Target {
+            &mut self.exchange
+        }
+    }
+    impl crate::exchange::DerivedExchange for PingCore {}
+    impl crate::exchange_generated::ExchangeBase for PingCore {
+        fn call_dynamic<'a>(
+            &'a mut self,
+            method: &'a str,
+            args: &'a [Value],
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Value> + Send + 'a>> {
+            Box::pin(async move {
+                match (method, self.ping) {
+                    ("ping", Some(frame)) => Value::Str(frame.into()),
+                    ("handle_message", _) => {
+                        let client = args.first().cloned().unwrap_or(Value::Null);
+                        let last = args[1].at("last").to_owned();
+                        ClientHandle::from_value(&client).resolve(last, "ticker");
+                        Value::Null
+                    }
+                    _ => self.call_dynamic_base(method, args).await,
+                }
+            })
+        }
+    }
+
+    // Watch a mock connection that stays quiet for 180 ms with a 50 ms
+    // `keepAlive`, then return what the drive loop sent.
+    async fn sent_while_quiet(url: &'static str, ping: Option<&'static str>) -> Vec<Value> {
+        use crate::exchange::ExchangeRuntime;
+        mock_setup(url);
+        let mut core = PingCore { exchange: crate::exchange::Exchange::new(None), ping };
+        let mut described = indexmap::IndexMap::new();
+        let mut streaming = indexmap::IndexMap::new();
+        streaming.insert("keepAlive".to_string(), Value::Int(50));
+        described.insert("streaming".to_string(), Value::Map(streaming));
+        core.exchange.initialize_properties(Value::Map(described));
+        let injector = tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(180)).await;
+            let mut frame = indexmap::IndexMap::new();
+            frame.insert("last".to_string(), Value::Str("1".into()));
+            mock_inject(url, Value::Map(frame));
+        });
+        let result = ExchangeRuntime::watch(
+            &mut core,
+            url,
+            "ticker",
+            Value::Str("subscribe".into()),
+            "ticker",
+            Value::Null,
+        )
+        .await;
+        injector.await.unwrap();
+        assert_eq!(result, Value::Str("1".into()));
+        match mock_sent_messages(url) { Value::Arr(a) => a.to_vec(), v => panic!("{v:?}") }
+    }
+
+    // TS `Client.onPingInterval`: the drive loop sends the venue's own ping
+    // every `keepAlive` ms while the stream is quiet.
+    #[tokio::test]
+    async fn drive_loop_sends_the_venue_ping() {
+        let url = "ws://app-ping-drive.test";
+        let sent = sent_while_quiet(url, Some("ping")).await;
+        assert_eq!(sent.first(), Some(&Value::Str("subscribe".into())));
+        let pings = sent.iter().filter(|m| **m == Value::Str("ping".into())).count();
+        assert!((1..=3).contains(&pings), "{sent:?}");
+        drop_client(url);
+    }
+
+    // A venue on the base `ping` stub builds nothing: the loop sends no frame
+    // and stops asking for one on that connection.
+    #[tokio::test]
+    async fn drive_loop_disables_a_venue_without_ping() {
+        let url = "ws://app-ping-none.test";
+        let sent = sent_while_quiet(url, None).await;
+        assert_eq!(sent, vec![Value::Str("subscribe".into())]);
+        let client = get_client(url).expect("mock client");
+        assert_eq!(client.app_ping_wait(std::time::Instant::now(), std::time::Duration::from_millis(50)), None);
+        drop_client(url);
     }
 
     // ── single-flight (client.future / client.reusableFuture) ───────────────
