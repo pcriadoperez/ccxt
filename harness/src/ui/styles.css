@@ -150,6 +150,8 @@ button.chatgpt { background: #000; color: #fff; border-color: #555; padding: 9px
 @media (max-width: 760px) {
   .app { display: flex; flex-direction: column; } .stage { flex: 1; } .link-banner { flex: none; }
   .rail { position: fixed; inset: 0 22% 0 0; z-index: 60; padding: calc(16px + env(safe-area-inset-top)) 10px calc(16px + env(safe-area-inset-bottom)); translate: -101% 0; visibility: hidden; transition: translate 0.18s, visibility 0.18s; border-right: 1px solid var(--line); } .menu-open .rail { translate: 0 0; visibility: visible; } .menu-open .shade { display: block; position: fixed; inset: 0; z-index: 55; background: #0008; border: 0; border-radius: 0; }
+  /* Android's screen reader keeps the place things had before they slid, so there the menu fades in. */
+  [data-platform=android] .rail { translate: none; opacity: 0; transition: opacity 0.18s, visibility 0.18s; } [data-platform=android] .menu-open .rail { opacity: 1; }
   .pick { padding: 11px 10px; font-size: 15px; } .add { padding: 10px; }
   /* The menu, the desk's name with the money below it, and two icons. What needs an answer gets its own line. */
   .top { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 0 2px; padding: 3px 4px; min-height: 0; } .top > .grow { display: none; }

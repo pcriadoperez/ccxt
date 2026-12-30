@@ -79,27 +79,35 @@ try {
   shot('2-desk');
   engine.rpc.removeWidget({ deskId: desk.id, id: 'a' }); // the tool that reads the screen needs one without live prices
   await wait(1500);
-  await tap('Menu');
-  assert.equal(find('Price chart'), undefined);
-  console.log('ok    a change made on the computer shows on the phone');
-  await see('Add a desk');
-  shot('3-menu');
-  adb('shell', 'input', 'keyevent', 'BACK'); // closes the menu, not the app
-  await tap('AI');
-  await see('Hello. This answer appears on the computer and on the phone.');
-  await tap('android.widget.EditText');
-  for (const part of ['from', '%sthe', '%sphone']) { adb('shell', 'input', 'text', part); await wait(300); }
-  await see('from the phone');
-  shot('4-typing');
-  await tap('Send');
-  await until(() => desk.chat.some((m: any) => m.role === 'user' && m.text === 'from the phone'), 'the message reaching the computer');
-  console.log('ok    the chat goes both ways');
-  adb('shell', 'input', 'keyevent', 'HOME');
-  await until(() => !Object.keys(engine.remote.view().online).length, 'the line ending with the app asleep');
-  launch();
-  await until(() => Object.keys(engine.remote.view().online).length, 'the phone coming back');
-  console.log('ok    it comes back by itself, without a code');
-  if (adb('shell', 'getprop', 'ro.kernel.qemu').trim() === '1') {
+  // From here on one failure does not hide the next.
+  const step = async (name: string, work: () => Promise<void>) => {
+    try { await work(); console.log('ok   ', name); } catch (e) { failed = true; console.error('FAIL ', name, String(e)); try { shot(`failed-${name.split(' ').slice(0, 3).join('-')}`); } catch { /* the phone is gone */ } }
+  };
+  await step('the menu opens, with the desk as the computer left it, and Back closes it', async () => {
+    await tap('Menu');
+    await see('Add a desk');
+    assert.equal(find('Price chart'), undefined);
+    shot('3-menu');
+    adb('shell', 'input', 'keyevent', 'BACK');
+    await until(() => !find('Add a desk'), 'the menu closing');
+  });
+  await step('the chat goes both ways', async () => {
+    await tap('AI');
+    await see('Hello. This answer appears on the computer and on the phone.');
+    await tap('android.widget.EditText');
+    for (const part of ['from', '%sthe', '%sphone']) { adb('shell', 'input', 'text', part); await wait(300); }
+    await see('from the phone');
+    shot('4-typing');
+    await tap('Send');
+    await until(() => desk.chat.some((m: any) => m.role === 'user' && m.text === 'from the phone'), 'the message reaching the computer');
+  });
+  await step('it comes back by itself, without a code', async () => {
+    adb('shell', 'input', 'keyevent', 'HOME');
+    await until(() => !Object.keys(engine.remote.view().online).length, 'the line ending with the app asleep');
+    launch();
+    await until(() => Object.keys(engine.remote.view().online).length, 'the phone coming back');
+  });
+  if (adb('shell', 'getprop', 'ro.kernel.qemu').trim() === '1') await step('after a restart it asks who you are, then connects', async () => {
     adb('shell', 'locksettings', 'set-pin', '1234');
     try {
       adb('shell', 'am', 'force-stop', id);
@@ -110,9 +118,8 @@ try {
       adb('shell', 'input', 'keyevent', 'ENTER');
       await see('Menu');
       await until(() => Object.keys(engine.remote.view().online).length, 'the phone after a restart');
-      console.log('ok    after a restart it asks who you are, then connects');
     } finally { adb('shell', 'locksettings', 'clear', '--old', '1234'); }
-  }
+  });
   engine.rpc.phoneRemove({ id: engine.settings.remote!.phones[0].id });
   await see('Scan the code');
   shot('6-removed');
