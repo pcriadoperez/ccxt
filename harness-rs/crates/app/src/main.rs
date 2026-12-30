@@ -309,6 +309,9 @@ fn alert(p: &Palette, n: &Notice) -> Div {
 
 impl Render for Shell {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if std::env::var_os("HARNESS_TIMING").is_some() {
+            eprintln!("frame"); // counted by bench/measure.swift
+        }
         let (p, e) = (pal(cx), engine(cx));
         let full = || StyleRefinement::default().size_full();
         let stage = match self.stage.as_ref().map(|s| &s.1) {

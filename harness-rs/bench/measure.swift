@@ -35,9 +35,12 @@ let ms = { (t: UInt64) in Double(t) * Double(base.numer) / Double(base.denom) / 
 let p = Process()
 p.executableURL = URL(fileURLWithPath: binary)
 p.arguments = Array(a.dropFirst(5)) // Electron: --use-mock-keychain, so macOS asks for no password
-p.environment = ProcessInfo.processInfo.environment.merging(["HARNESS_DATA": data]) { $1 }
+p.environment = ProcessInfo.processInfo.environment.merging(["HARNESS_DATA": data, "HARNESS_TIMING": "1"]) { $1 }
 p.standardOutput = FileHandle.nullDevice
-p.standardError = FileHandle.nullDevice
+let log = NSTemporaryDirectory() + "measure-\(getpid()).log"
+FileManager.default.createFile(atPath: log, contents: nil)
+p.standardError = FileHandle(forWritingAtPath: log)
+let frames = { (try? String(contentsOfFile: log, encoding: .utf8))?.components(separatedBy: "\n").filter { $0 == "frame" }.count ?? 0 }
 let t0 = Date()
 try! p.run()
 let root = p.processIdentifier
@@ -49,9 +52,12 @@ func sample() -> (Double, Double, Double, Double, Int) {
     return (all.map { Double($0.ri_phys_footprint) }.reduce(0, +) / 1048576, all.map { ms($0.ri_user_time + $0.ri_system_time) }.reduce(0, +),
             all.map { Double($0.ri_energy_nj) }.reduce(0, +) / 1e6, all.map { Double($0.ri_interrupt_wkups + $0.ri_pkg_idle_wkups) }.reduce(0, +), all.count)
 }
-let (x, s0) = (sample(), Date())
+let (x, f0, s0) = (sample(), frames(), Date())
 Thread.sleep(forTimeInterval: span)
 let (y, took) = (sample(), Date().timeIntervalSince(s0))
+// Seconds since someone last touched the keyboard, mouse or trackpad: a run with less than the sampling time was disturbed.
+let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+print(String(format: "untouched_s=%.0f frames_s=%.1f ", idle, Double(frames() - f0) / took), terminator: "")
 print(String(format: "window_ms=%.0f processes=%d memory_mb=%.0f cpu_pct=%.1f energy_mw=%.1f wakeups_s=%.0f cpu_to_warm_ms=%.0f", shown, y.4, y.0, (y.1 - x.1) / took / 10, (y.2 - x.2) / took, (y.3 - x.3) / took, x.1))
 kill(root, SIGTERM)
 p.waitUntilExit()
