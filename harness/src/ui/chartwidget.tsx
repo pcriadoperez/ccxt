@@ -5,7 +5,7 @@ import { PriceChart, type ChartActions, type MenuAt, type Tool } from './pricech
 import { Modal } from './settings';
 import { call, compose, useAction, useApp, useFeed } from './store';
 
-const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 18 18" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
+export const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 18 18" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
 const dot = (x: number, y: number) => `M${x - 1.5} ${y}a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0`;
 const TOOLS: [Tool, string, string][] = [
   ['trend', 'Trend line', `M5 13L13 5${dot(4, 14)}${dot(14, 4)}`],

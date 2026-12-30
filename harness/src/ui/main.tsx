@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { createRoot } from 'react-dom/client';
 import { GridLayout, useContainerWidth } from 'react-grid-layout';
 import type { Desk, Notice } from '../shared/types';
+import { Icon } from './chartwidget';
 import { Chat, Composer, type Held } from './chat';
 import { LinkBanner, phone, PhoneGate, useLink } from './phone';
 import { setLook } from './theme';
@@ -64,10 +65,29 @@ function Rail({ active, onPick, onAbout }: { active: string; onPick: (id: string
   );
 }
 
+const BELL = 'M4 12.5h10c-1-1.2-1.5-2.4-1.5-5a3.5 3.5 0 0 0-7 0c0 2.6-.5 3.8-1.5 5ZM7.5 15a1.6 1.6 0 0 0 3 0M9 4V2.8';
+const SLIDERS = 'M2.5 5.5h6M12.5 5.5h3M2.5 12.5h3M9.5 12.5h6M10.5 3.5a2 2 0 1 0 0 4a2 2 0 1 0 0-4M7.5 10.5a2 2 0 1 0 0 4a2 2 0 1 0 0-4';
+const STOP = 'M6.2 2h5.6L16 6.2v5.6L11.8 16H6.2L2 11.8V6.2ZM6.8 6.8h4.4v4.4H6.8Z';
+
+/** On a small screen this is an icon among others, so one stray touch must not cancel every order. The first tap says what the second does. */
+function Halt({ small, onHalt }: { small: boolean; onHalt: () => void }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const late = setTimeout(() => setArmed(false), 4000);
+    return () => clearTimeout(late);
+  }, [armed]);
+  const what = 'Stops every strategy and cancels every open order. Positions stay.';
+  if (!small) return <button className="halt" title={what} onClick={onHalt}>Halt trading</button>;
+  if (!armed) return <button className="halt" aria-label="Halt trading" title={what} onClick={() => setArmed(true)}><Icon d={STOP} /></button>;
+  return <button className="halt armed" onClick={onHalt}>Tap again to halt</button>;
+}
+
 function Top({ onSettings, onPick, desk, onMenu }: { onSettings: (t: SettingsTab) => void; onPick: (id: string) => void; desk?: Desk; onMenu: () => void }) {
   const { accounts, settings, approvals, notices } = useApp();
   const [list, setList] = useState(false);
   const { run } = useAction();
+  const small = useNarrow();
   const total = (real: boolean) => {
     const set = accounts.filter((a) => (a.env === 'live') === real);
     if (!set.length) return null;
@@ -82,14 +102,14 @@ function Top({ onSettings, onPick, desk, onMenu }: { onSettings: (t: SettingsTab
       <span className="grow" />
       {approvals.length > 0 && <button className="needs" onClick={() => approvals[0].deskId && onPick(approvals[0].deskId)}>{approvals.length === 1 ? '1 decision needs you' : `${approvals.length} decisions need you`}</button>}
       <div className="relative">
-        <button aria-expanded={list} onClick={() => setList(!list)}>Alerts</button>
+        <button aria-expanded={list} aria-label="Alerts" onClick={() => setList(!list)}>{small ? <Icon d={BELL} /> : 'Alerts'}</button>
         {list && <div className="popover">{notices.length ? [...notices].reverse().slice(0, 40).map((n) => <div key={n.id} className={`alert ${n.level}`}><b>{n.title}</b><p>{n.text}</p><small>{ago(n.time)}</small></div>) : <p className="empty">No alerts yet.</p>}</div>}
       </div>
       <RestartToUpdate className="primary" />
-      <button onClick={() => onSettings('ai')}>Settings</button>
+      <button className="to-settings" aria-label="Settings" onClick={() => onSettings('ai')}>{small ? <Icon d={SLIDERS} /> : 'Settings'}</button>
       {settings.halted
         ? <button className="resume" onClick={() => run(() => call('resume'))}>Trading is halted. Resume</button>
-        : <button className="halt" title="Stops every strategy and cancels every open order. Positions stay." onClick={() => run(() => call('halt'))}>Halt trading</button>}
+        : <Halt small={small} onHalt={() => void run(() => call('halt'))} />}
     </header>
   );
 }
