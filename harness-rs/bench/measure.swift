@@ -1,5 +1,5 @@
 // Starts a Mac app and measures it from outside, the same way for any app.
-// swiftc -O measure.swift -o measure && ./measure <binary> <data folder> <warm-up seconds> <sampling seconds>
+// swiftc -O measure.swift -o measure && ./measure <binary> <data folder> <warm-up seconds> <sampling seconds> [arguments for the app]
 import AppKit
 import Darwin
 
@@ -34,6 +34,7 @@ let ms = { (t: UInt64) in Double(t) * Double(base.numer) / Double(base.denom) / 
 
 let p = Process()
 p.executableURL = URL(fileURLWithPath: binary)
+p.arguments = Array(a.dropFirst(5)) // Electron: --use-mock-keychain, so macOS asks for no password
 p.environment = ProcessInfo.processInfo.environment.merging(["HARNESS_DATA": data]) { $1 }
 p.standardOutput = FileHandle.nullDevice
 p.standardError = FileHandle.nullDevice
