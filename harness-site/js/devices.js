@@ -1,4 +1,4 @@
-// One desk on two screens. Both canvases draw the same state, so a drag on either moves both.
+// One terminal on two screens. Both canvases draw the same state, so a drag on either moves both.
 import { $, $$, YOU, AI, still, usd, clamp, candles, drawCandles, stage } from './market.js';
 
 const list = candles([[0, 0.3], [0.15, 0.55], [0.3, 0.35], [0.45, 0.7], [0.6, 0.5], [0.75, 0.85], [0.9, 0.6], [1, 0.68]], 70, { seed: 33, noise: 0.05 });

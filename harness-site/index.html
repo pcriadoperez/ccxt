@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>CCXT App</title>
-<meta name="claude:search" content="Product website for CCXT App, an open-source trading terminal shared by a person and an AI. Visitors draw on a live demo chart, watch a desk rebuild itself, run a small backtest, steer a computer from a phone and see what leaves the machine. White, black, orange and blue, with interactive demos. Landing page, homepage.">
-<meta name="description" content="An open-source trading terminal for people and AI agents. Draw on the same chart, ask for any desk, test ideas and trade on over 100 exchanges. It runs on your computer, with Claude, ChatGPT, a local model or any other AI.">
+<meta name="claude:search" content="Product website for CCXT App, an open-source trading terminal shared by a person and an AI. Visitors draw on a live demo chart, watch a trading terminal rebuild itself, run a small backtest, steer a computer from a phone and see what leaves the machine. White, black, orange and blue, with interactive demos. Landing page, homepage.">
+<meta name="description" content="An open-source trading terminal for people and AI agents. Draw on the same chart, ask for any layout, test ideas and trade on over 100 exchanges. It runs on your computer, with Claude, ChatGPT, a local model or any other AI.">
 <meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#ffffff">
@@ -27,7 +27,7 @@
 <header>
   <a class="logo" href="#top"><svg><use href="#i-logo"/></svg>CCXT App</a>
   <nav id="menu" aria-label="Main">
-    <a href="#harness">How it works</a><a href="#desks">Desks</a><a href="#lab">Testing</a><a href="#venues">Exchanges</a><a href="#phone">Phone</a><a href="#privacy">Privacy</a>
+    <a href="#harness">How it works</a><a href="#desks">Your terminal</a><a href="#lab">Testing</a><a href="#venues">Exchanges</a><a href="#phone">Phone</a><a href="#privacy">Privacy</a>
     <a class="git" href="https://github.com/ccxt/ccxt"><svg><use href="#i-git"/></svg>GitHub</a>
   </nav>
   <a class="btn small" href="#download">Download</a>
@@ -68,7 +68,7 @@
     </div>
     <div id="versus">
       <h3>Why not a general agent?</h3>
-      <p>Agents such as Hermes are good at running a computer: files, a terminal, a browser. You could teach one to trade. Here that part is already built.</p>
+      <p>Agents such as Hermes are good at running a computer: files, a command line, a browser. You could teach one to trade. Here that part is already built.</p>
       <table><thead><tr><th></th><th>General agent</th><th>CCXT App</th></tr></thead><tbody>
         <tr><th>Exchanges</th><td>Add a connector for each, or let it write scripts</td><td>Over 100, connected through CCXT</td></tr>
         <tr><th>Asks you before</th><td>Risky computer commands</td><td>Real orders, until you set limits and let it run</td></tr>
@@ -83,20 +83,20 @@
 
 <section id="desks">
   <div class="wrap">
-    <div class="head"><h2>Ask for a desk and it builds one</h2><p>Give it work that used to need an analyst, or just a look you like. The AI reads, tests, trades and draws the screen for it. Pick a sentence.</p></div>
+    <div class="head"><h2>Ask for a trading terminal and it builds one</h2><p>Give it work that used to need an analyst, or just a look you like. The AI reads, tests, trades and draws the screen for it. Pick a sentence.</p></div>
     <div id="asks"></div>
     <div id="win" data-look="arb">
       <div id="win-bar"><i></i><i></i><i></i><span>Paper money</span><button id="win-halt" type="button">Halt trading</button></div>
       <div id="win-body">
         <div id="win-board">
-          <article id="w-chart"><h4></h4><canvas id="win-chart" role="img" aria-label="Price chart inside the desk"></canvas></article>
+          <article id="w-chart"><h4></h4><canvas id="win-chart" role="img" aria-label="Price chart inside the trading terminal"></canvas></article>
           <article id="w-a"><h4></h4><div></div></article>
           <article id="w-b"><h4></h4><div></div></article>
         </div>
-        <div id="win-side"><div id="win-chat"></div><form id="win-form"><input id="win-input" type="text" autocomplete="off" aria-label="Ask for a desk" placeholder="Ask for another desk"><button type="submit">Send</button></form></div>
+        <div id="win-side"><div id="win-chat"></div><form id="win-form"><input id="win-input" type="text" autocomplete="off" aria-label="Ask for a trading terminal" placeholder="Ask for another one"><button type="submit">Send</button></form></div>
       </div>
     </div>
-    <p class="note">Sample desks with made-up numbers and posts. Posts, company results and wallet history come from connectors that you add. The amber, block and rocket desks are remakes of ones the AI built in the film below.</p>
+    <p class="note">Sample terminals with made-up numbers and posts. Posts, company results and wallet history come from connectors that you add. The amber, block and rocket terminals are remakes of ones the AI built in the film below.</p>
   </div>
 </section>
 
@@ -133,7 +133,7 @@
 
 <section id="connect">
   <div class="wrap">
-    <div class="head"><h2>Plug in anything that speaks MCP</h2><p>MCP is the common plug for AI tools. Each source you connect is something more the AI can read, show on your desk, or act on. Try the switches.</p></div>
+    <div class="head"><h2>Plug in anything that speaks MCP</h2><p>MCP is the common plug for AI tools. Each source you connect is something more the AI can read, show in your terminal, or act on. Try the switches.</p></div>
     <div id="patch"><div id="jacks"></div><p id="rule"></p><svg id="cables" aria-hidden="true"></svg></div>
   </div>
 </section>
@@ -170,7 +170,7 @@
 
 <section id="phone">
   <div class="wrap">
-    <div class="head"><h2>Leave it running and steer from your phone</h2><p>Your computer does the work. Your phone shows the same desk, live in both directions. Drag the orange line on either screen, or answer the order.</p></div>
+    <div class="head"><h2>Leave it running and steer from your phone</h2><p>Your computer does the work. Your phone shows the same trading terminal, live in both directions. Drag the orange line on either screen, or answer the order.</p></div>
     <div id="hosts" class="chips"><button type="button" data-host="mac" aria-pressed="true" data-note="Strategies run while the app is open and the computer is awake.">On your computer</button><button type="button" data-host="server" aria-pressed="false" data-note="Coming soon: the same app on a small server that you rent, so it runs with your laptop closed.">On your own server <em>soon</em></button></div>
     <div id="rig" data-host="mac">
       <div id="mac"><div class="screen">
@@ -180,7 +180,7 @@
       </div><div class="foot"></div></div>
       <div id="link"><i></i><p>Encrypted end to end</p></div>
       <div id="cell"><div class="screen">
-        <div class="bar"><b>BTC desk</b><button id="phone-halt" type="button">Halt</button></div>
+        <div class="bar"><b>BTC terminal</b><button id="phone-halt" type="button">Halt</button></div>
         <canvas id="phone-chart" tabindex="0" role="slider" aria-label="Your line, on the phone" aria-valuemin="47190" aria-valuemax="48860" aria-valuenow="47860"></canvas>
         <div id="ask-card"><p><b>Buy 0.0005 BTC for $24.10?</b> Stop at your line, $<span data-level></span>.</p><div><button id="ask-no" type="button">Decline</button><button id="ask-yes" type="button">Approve</button></div></div>
         <div id="ask-done" hidden><p></p><button id="ask-again" type="button">Show another</button></div>
@@ -221,7 +221,7 @@
 
 <section id="download" class="dark">
   <div class="wrap">
-    <h2>Open your first desk</h2>
+    <h2>Open your first trading terminal</h2>
     <p>Free and open source. It starts on paper money, so you can try all of it before any money is involved.</p>
     <div class="gets">
       <button type="button" data-get="mac"><svg><use href="#i-apple"/></svg><span><b>Mac</b>Apple silicon</span></button>
@@ -240,7 +240,7 @@
   <p>Trading can lose money, and an AI can be wrong. Backtests do not predict results. Nothing on this page is financial advice.</p>
 </div></footer>
 
-<dialog id="soon" aria-labelledby="soon-t"><h2 id="soon-t"></h2><p>This is a preview of the website. The button will work with the first release.</p><button class="btn" type="button">Close</button></dialog>
+<dialog id="soon" aria-labelledby="soon-t"><h2 id="soon-t"></h2><div id="soon-b"></div><div class="row"><a class="btn" id="soon-get" href="#download">Download</a><button class="btn line" type="button">Close</button></div></dialog>
 <script type="module" src="js/hero.js"></script>
 <script type="module" src="js/harness.js"></script>
 <script type="module" src="js/desks.js"></script>

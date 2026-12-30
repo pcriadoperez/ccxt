@@ -1,4 +1,4 @@
-// "Ask for a desk": one window that rebuilds itself for each sentence.
+// "Ask for a trading terminal": one window that rebuilds itself for each sentence.
 import { $, still, usd, candles, drawCandles, stage, whenSeen, wait } from './market.js';
 
 const win = $('#win'), section = $('#desks'), board = $('#win-board'), chat = $('#win-chat'), menu = $('#asks');
@@ -27,7 +27,7 @@ const DESKS = [
         box: { a: [[0, 0, 60, 60], [0, 34, 100, 40]], chart: [[0, 60, 100, 40], [0, 0, 100, 34]], b: [[60, 0, 40, 60], [0, 74, 100, 26]] },
         a: ['What the year showed', () => table(['Wallet', 'Habit', 'Verdict'], [['0x91…7c', 'Cuts losses fast', up('Copy')], ['0xb4…02', 'Only wins in rallies', down('Drop')], ['0x3f…a1', 'Doubles down', down('Drop')], ['0x0e…d9', 'Steady, small sizes', up('Copy')]])],
         b: ['Right now', () => `<p class="run">Four of six went short</p><p>All within an hour. I followed with $25 and a stop 2% away. I leave when three of them do.</p>`] },
-    { id: 'arb', ask: 'Build me an arbitrage desk for the big coins', reply: 'Done. It compares four exchanges and trades on paper only when the gap beats both fees.', ground: '#ffffff', chart: 'candles', title: 'BTC/USDT, OKX',
+    { id: 'arb', ask: 'Build me an arbitrage terminal for the big coins', reply: 'Done. It compares four exchanges and trades on paper only when the gap beats both fees.', ground: '#ffffff', chart: 'candles', title: 'BTC/USDT, OKX',
         box: { chart: [[0, 54, 58, 46], [0, 0, 100, 32]], a: [[0, 0, 100, 54], [0, 32, 100, 36]], b: [[58, 54, 42, 46], [0, 68, 100, 32]] },
         a: ['Gaps between exchanges, after fees', () => table(['Market', 'Buy', 'Sell', 'Gap', 'After fees'], [['SOL/USDT', 'OKX', 'KuCoin', '+27.5', up('+2.5')], ['ETH/USDT', 'Bitget', 'OKX', '+24.1', down('−0.9')], ['XRP/USDT', 'Gate', 'KuCoin', '+9.8', down('−15.2')], ['BTC/USDT', 'KuCoin', 'OKX', '+3.2', down('−21.8')]])],
         b: ['Spread bot', () => `<p class="run">Running on paper</p><p>Waits until the gap beats both fees by 2 points. Checked 1,204 times, traded 6.</p><dl><div><dt>Result so far</dt><dd class="up">+$1.84</dd></div><div><dt>Fees paid</dt><dd>$3.60</dd></div></dl>`] },
@@ -127,12 +127,12 @@ async function open (d, first) {
 menu.innerHTML = DESKS.map((d) => `<button type="button" data-id="${d.id}">${d.ask}</button>`).join('');
 let hands = false;
 $('#win-halt').onclick = (e) => { hands = true; halted = !halted; win.classList.toggle('halted', halted); e.target.textContent = halted ? 'Resume' : 'Halt trading'; $('#win-bar span').textContent = halted ? 'Halted. Strategies stopped, open orders canceled' : 'Paper money'; };
-const HINTS = [['posts', /trump|tweet|twitter|\bposts?\b|tariff/], ['apple', /apple|earnings|results|stock|nasdaq/], ['whales', /whale|wallet|copy|hyperliquid/], ['arb', /arbitrage|\bgaps?\b|spread/], ['odds', /predict|odds|\bfed\b|rate cut|polymarket|kalshi|\bbets?\b/], ['calm', /\bnew\b|simple|calm|my money|okay|\bok\b|beginner|easy/], ['floor', /amber|198|floor|retro|terminal|news|headline/], ['blocks', /\bblocks?\b|pixel|craft|\bgame/], ['rocket', /rocket|space|\bmoon/]];
+const HINTS = [['posts', /trump|tweet|twitter|\bposts?\b|tariff/], ['apple', /apple|earnings|results|stock|nasdaq/], ['whales', /whale|wallet|copy|hyperliquid/], ['arb', /arbitrage|\bgaps?\b|spread/], ['odds', /predict|odds|\bfed\b|rate cut|polymarket|kalshi|\bbets?\b/], ['calm', /\bnew\b|simple|calm|my money|okay|\bok\b|beginner|easy/], ['floor', /amber|198|floor|retro|news|headline/], ['blocks', /\bblocks?\b|pixel|craft|\bgame/], ['rocket', /rocket|space|\bmoon/]];
 $('#win-form').addEventListener('submit', (e) => {
     e.preventDefault(); const q = $('#win-input').value.trim(); if (!q) return; $('#win-input').value = ''; hands = true;
     const hit = HINTS.find(([, r]) => r.test(q.toLowerCase()));
     if (hit) open({ ...DESKS.find((d) => d.id === hit[0]), ask: q });
-    else { turn++; chat.innerHTML = '<p class="me"></p><p class="it">The app would build that one. This demo only knows the nine desks above, so pick one of those.</p>'; chat.firstChild.textContent = q; }
+    else { turn++; chat.innerHTML = '<p class="me"></p><p class="it">The app would build that one. This demo only knows the nine terminals above, so pick one of those.</p>'; chat.firstChild.textContent = q; }
 });
 menu.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { hands = true; open(DESKS.find((d) => d.id === b.dataset.id)); const how = still ? 'auto' : 'smooth'; menu.scrollTo({ left: b.offsetLeft - 40, behavior: how }); if (win.getBoundingClientRect().bottom > innerHeight && win.offsetHeight < innerHeight - 76) win.scrollIntoView({ block: 'end', behavior: how }); } });
 const sizes = new ResizeObserver(place); sizes.observe(board);

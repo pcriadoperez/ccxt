@@ -100,16 +100,30 @@ if (!still) whenSeen(pair, () => { timer = setInterval(() => { step = (step + 1)
 const film = $('#film'), play = $('#film-play');
 play.onclick = () => { play.hidden = true; film.controls = true; film.play().catch(() => { play.hidden = false; }); };
 
-// ---- downloads. Nothing is published yet, so the buttons say so.
-const ua = navigator.userAgent, os = /android/i.test(ua) ? 'android' : /iphone|ipad/i.test(ua) ? 'ios' : /windows/i.test(ua) ? 'win' : 'mac';
+// ---- downloads. Team preview: the desktop files download, the Android file is one step further, the iPhone app is not out.
+const GET = 'https://ccxt-app.pablo-18c.workers.dev/get/';
+const ua = navigator.userAgent, os = /android/i.test(ua) ? 'android' : /iphone|ipad/i.test(ua) || (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1) ? 'ios' : /windows/i.test(ua) ? 'win' : 'mac';
 $$('[data-main]').forEach((b) => { const w = { win: ['Download for Windows', 'win'], mac: ['Download for Mac', 'mac'] }[os] ?? ['Get the app', 'pick']; b.querySelector('span').textContent = w[0]; b.dataset.get = w[1]; });
-if (os === 'ios' || os === 'android') document.body.dataset.os = os;
-const box = $('#soon'), NAMES = { mac: 'The Mac download', win: 'The Windows download', ios: 'The iPhone app', android: 'The Android app' };
+const mobile = os === 'ios' || os === 'android';
+if (mobile) document.body.dataset.os = os;
+const PREVIEW = 'This is an early preview for the team. Stay on paper money or a demo account.';
+const APPS = {
+    mac: { file: 'CCXT-App-Mac.dmg', title: 'Your Mac download has started', away: 'This one is for a Mac', size: '150 MB', steps: ['Needs an Apple silicon Mac (M1 or newer).', 'Open the file and drag the app to Applications. It is still called CCXT Harness.', 'The first start is blocked, because Apple has not checked this preview. Open System Settings, Privacy &amp; Security, and choose <b>Open Anyway</b>.'] },
+    win: { file: 'CCXT-App-Windows.exe', title: 'Your Windows download has started', away: 'This one is for a Windows computer', size: '142 MB', steps: ['Needs 64-bit Windows.', 'Open the file. If Windows shows a warning, choose <b>More info</b>, then <b>Run anyway</b>. The preview is not signed yet.', 'The app is still called CCXT Harness.'] },
+    ios: { title: 'The iPhone app is coming soon', text: 'It is not in the App Store yet. On the team? Ask Pablo for it.' },
+    android: { file: 'CCXT-App-Android.apk', title: 'Not on Google Play yet', size: '34 MB', text: 'Wait for Pablo to publish it there, ask Pablo, or install the file yourself:', steps: ['Needs Android 11 or newer. Open this page on the phone, download the file and allow the install.', 'Install the computer app first. There, open Settings, Phone, choose <b>Connect a phone</b> and scan the code. Never share the code: whoever scans it can trade.', 'When the Play Store version comes, remove this one once and connect again.'] },
+};
+const box = $('#soon');
 document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-get]'); if (!b) return;
     e.preventDefault();
     if (b.dataset.get === 'pick') { $('#download').scrollIntoView({ behavior: still ? 'auto' : 'smooth' }); return; }
-    $('#soon-t').textContent = `${NAMES[b.dataset.get]} is not out yet`; box.showModal();
+    const a = APPS[b.dataset.get], now = a.away && !mobile;
+    $('#soon-t').textContent = a.away && mobile ? a.away : a.title;
+    $('#soon-b').innerHTML = `${a.away && mobile ? '<p>Open this page on that computer to install it.</p>' : a.text ? `<p>${a.text}</p>` : ''}${a.steps ? `<ol>${a.steps.map((s) => `<li>${s}</li>`).join('')}</ol><p class="note">${PREVIEW}</p>` : ''}`;
+    const link = $('#soon-get'); link.hidden = !a.file;
+    if (a.file) { link.href = GET + a.file; link.textContent = now ? 'Download again' : a.away ? `Download here anyway, ${a.size}` : `Download the APK, ${a.size}`; link.classList.toggle('line', !!a.away); }
+    box.showModal(); if (now) location.href = GET + a.file;
 });
 box.addEventListener('click', (e) => { if (e.target === box || e.target.closest('button')) box.close(); });
 
