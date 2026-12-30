@@ -27,7 +27,7 @@ const find = (text: string) => {
   // A slow emulator's own home screen may stop answering, and its dialog covers the app.
   const stuck = nodes.map((n) => n.match(/text="(.*) isn(?:'|&apos;|&#39;)t responding"/)?.[1]).find(Boolean);
   if (stuck === 'CCXT') throw new Error('the app stopped answering');
-  if (stuck && text !== 'Wait') { const at = find('Wait'); if (at) adb('shell', 'input', 'tap', ...at); return undefined; }
+  if (stuck && text !== 'Close app') { const at = find('Close app'); if (at) adb('shell', 'input', 'tap', ...at); return undefined; }
   const box = nodes.filter((n) => n.includes(`"${text}"`)).pop()?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)?.slice(1).map(Number);
   return box && [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2].map((v) => String(Math.round(v)));
 };
@@ -60,8 +60,15 @@ try {
   console.log('relay:', engine.remote.view().reachable ? 'reachable' : 'not reachable');
   try { adb('uninstall', id); } catch { /* it was not there */ }
   adb('install', apk);
+  // Just started, an emulator is too busy to answer. Wait until its home screen can be read three times in a row.
+  for (let calm = 0, end = Date.now() + 120_000; calm < 3 && Date.now() < end; await wait(1000)) calm = find('com.google.android.apps.nexuslauncher') ? calm + 1 : 0;
   launch();
-  await tap('Paste the code instead');
+  await until(() => {
+    if (find('android.widget.EditText')) return true;
+    const at = find('Paste the code instead');
+    if (at) adb('shell', 'input', 'tap', ...at);
+    return false;
+  }, 'the field for the code');
   await tap('android.widget.EditText');
   // A slow emulator loses the end of a long text typed at once.
   const code = engine.remote.view().pairing!.text;
