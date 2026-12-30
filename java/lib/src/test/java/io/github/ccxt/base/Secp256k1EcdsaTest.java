@@ -7,7 +7,14 @@ import org.junit.jupiter.api.Test;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.Arrays;
 import java.util.Map;
+
+import org.bouncycastle.asn1.x9.X9ECParameters;
+import org.bouncycastle.asn1.x9.X9IntegerConverter;
+import org.bouncycastle.crypto.ec.CustomNamedCurves;
+import org.bouncycastle.math.ec.ECAlgorithms;
+import org.bouncycastle.math.ec.ECPoint;
 
 /**
  * Pins the secp256k1 signing contract of {@link Crypto#Ecdsa} after the org.web3j:crypto
@@ -76,5 +83,31 @@ class Secp256k1EcdsaTest {
         String checksummed = Crypto.ethGetChecksumAddressFromPrivateKey(KEY);
         assertEquals("0xef4b70013a5d27da61d71ad716fe1294f748d152", checksummed.toLowerCase());
         assertNotEquals(checksummed, checksummed.toLowerCase(), "EIP-55 must mix case");
+    }
+
+    @Test
+    void recoveryIdRecoversTheSigningKey() throws Exception {
+        for (int i = 0; i < 200; i++) {
+            String key = Crypto.binaryToHex(sha256("key" + i));
+            byte[] hash = sha256("message" + i);
+            Map<String, Object> sig = Crypto.Ecdsa(Crypto.binaryToHex(hash), key, "secp256k1", null);
+            BigInteger r = new BigInteger((String) sig.get("r"), 16);
+            BigInteger s = new BigInteger((String) sig.get("s"), 16);
+            assertEquals(Crypto.ethGetAddressFromPrivateKey(key), recoverAddress((Integer) sig.get("v"), r, s, hash), "message " + i);
+        }
+    }
+
+    // public key recovery of SEC 1 4.1.6
+    private static String recoverAddress(int recId, BigInteger r, BigInteger s, byte[] hash) {
+        X9ECParameters curve = CustomNamedCurves.getByName("secp256k1");
+        BigInteger n = curve.getN();
+        byte[] encoded = new X9IntegerConverter().integerToBytes(r.add(n.multiply(BigInteger.valueOf(recId / 2))), 33);
+        encoded[0] = (byte) ((recId & 1) == 1 ? 3 : 2);
+        ECPoint point = curve.getCurve().decodePoint(encoded);
+        BigInteger rInverse = r.modInverse(n);
+        BigInteger e = rInverse.multiply(new BigInteger(1, hash).negate()).mod(n);
+        byte[] publicKey = ECAlgorithms.sumOfTwoMultiplies(curve.getG(), e, point, rInverse.multiply(s).mod(n)).normalize().getEncoded(false);
+        String keccak = Crypto.binaryToHex(Crypto.keccakDigest(Arrays.copyOfRange(publicKey, 1, publicKey.length)));
+        return "0x" + keccak.substring(24);
     }
 }

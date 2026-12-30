@@ -25,15 +25,14 @@ import java.math.BigInteger;
 import java.util.HashMap;
 
 import org.bouncycastle.asn1.x9.X9ECParameters;
-import org.bouncycastle.asn1.x9.X9IntegerConverter;
 import org.bouncycastle.crypto.digests.SHA256Digest;
 import org.bouncycastle.crypto.ec.CustomNamedCurves;
 import org.bouncycastle.crypto.params.ECDomainParameters;
 import org.bouncycastle.crypto.params.ECPrivateKeyParameters;
+import org.bouncycastle.crypto.signers.DSAKCalculator;
 import org.bouncycastle.crypto.signers.ECDSASigner;
 import org.bouncycastle.crypto.signers.HMacDSAKCalculator;
 import org.bouncycastle.jcajce.provider.digest.Keccak;
-import org.bouncycastle.math.ec.ECAlgorithms;
 import org.bouncycastle.math.ec.ECPoint;
 import org.bouncycastle.math.ec.FixedPointCombMultiplier;
 
@@ -435,7 +434,7 @@ public final class Crypto {
     //   recId = first i in 0..3 with recover(i, sig, msg) == pubkey
     // The recId is computed here from the R point directly (parity of R.y, plus 2 when
     // R.x >= n) and flipped when s is negated for low-s. This is the closed form of the
-    // recovery loop and yields the same value; a recovery round-trip guards it below.
+    // recovery loop and yields the same value.
     // ====================================================
 
     private static final X9ECParameters SECP256K1_X9 = CustomNamedCurves.getByName("secp256k1");
@@ -443,29 +442,37 @@ public final class Crypto {
             SECP256K1_X9.getCurve(), SECP256K1_X9.getG(), SECP256K1_X9.getN(), SECP256K1_X9.getH());
     private static final BigInteger SECP256K1_HALF_N = SECP256K1.getN().shiftRight(1);
 
+    /** Keeps the last k handed to the signer, so the R point can be computed once more for the recId. */
+    private static final class RecordingKCalculator implements DSAKCalculator {
+        private final DSAKCalculator inner = new HMacDSAKCalculator(new SHA256Digest());
+        private BigInteger k;
+
+        @Override public boolean isDeterministic() { return inner.isDeterministic(); }
+        @Override public void init(BigInteger n, SecureRandom random) { inner.init(n, random); }
+        @Override public void init(BigInteger n, BigInteger d, byte[] message) { inner.init(n, d, message); }
+        @Override public BigInteger nextK() {
+            k = inner.nextK();
+            return k;
+        }
+    }
+
     /** Returns { r, s, recId } with RFC 6979 k, low-s canonical form and recId in 0..3. */
     private static BigInteger[] secp256k1SignRecoverable(byte[] msgHash, BigInteger privKey) {
         BigInteger n = SECP256K1.getN();
-        ECDSASigner signer = new ECDSASigner(new HMacDSAKCalculator(new SHA256Digest()));
+        RecordingKCalculator kCalculator = new RecordingKCalculator();
+        ECDSASigner signer = new ECDSASigner(kCalculator);
         signer.init(true, new ECPrivateKeyParameters(privKey, SECP256K1));
         BigInteger[] rs = signer.generateSignature(msgHash);
         BigInteger r = rs[0];
         BigInteger s = rs[1];
+        ECPoint R = new FixedPointCombMultiplier().multiply(SECP256K1.getG(), kCalculator.k).normalize();
+        int recId = R.getAffineYCoord().testBitZero() ? 1 : 0;
+        if (R.getAffineXCoord().toBigInteger().compareTo(n) >= 0) {
+            recId += 2;
+        }
         if (s.compareTo(SECP256K1_HALF_N) > 0) {
             s = n.subtract(s);
-        }
-        // recover the public key for each candidate recId; the first match is web3j's choice
-        ECPoint q = secp256k1PublicPoint(privKey);
-        int recId = -1;
-        for (int i = 0; i < 4; i++) {
-            ECPoint k = secp256k1Recover(i, r, s, msgHash);
-            if (k != null && k.equals(q)) {
-                recId = i;
-                break;
-            }
-        }
-        if (recId == -1) {
-            throw new RuntimeException("Could not construct a recoverable key. Are your credentials valid?");
+            recId ^= 1; // -s belongs to -R, which has the other parity
         }
         return new BigInteger[] { r, s, BigInteger.valueOf(recId) };
     }
@@ -483,30 +490,6 @@ public final class Crypto {
     private static byte[] secp256k1PublicKeyBytes(BigInteger privKey) {
         byte[] encoded = secp256k1PublicPoint(privKey).getEncoded(false); // 0x04 || X || Y
         return java.util.Arrays.copyOfRange(encoded, 1, encoded.length);
-    }
-
-    /** SEC 1 §4.1.6 public key recovery, as in web3j Sign.recoverFromSignature; null when the candidate is invalid. */
-    private static ECPoint secp256k1Recover(int recId, BigInteger r, BigInteger s, byte[] msgHash) {
-        BigInteger n = SECP256K1.getN();
-        BigInteger i = BigInteger.valueOf((long) recId / 2);
-        BigInteger x = r.add(i.multiply(n));
-        BigInteger prime = SECP256K1.getCurve().getField().getCharacteristic(); // == SecP256K1Curve.q
-        if (x.compareTo(prime) >= 0) {
-            return null;
-        }
-        X9IntegerConverter x9 = new X9IntegerConverter();
-        byte[] compEnc = x9.integerToBytes(x, 1 + x9.getByteLength(SECP256K1.getCurve()));
-        compEnc[0] = (byte) ((recId & 1) == 1 ? 0x03 : 0x02);
-        ECPoint R = SECP256K1.getCurve().decodePoint(compEnc);
-        if (!R.multiply(n).isInfinity()) {
-            return null;
-        }
-        BigInteger e = new BigInteger(1, msgHash);
-        BigInteger eInv = BigInteger.ZERO.subtract(e).mod(n);
-        BigInteger rInv = r.modInverse(n);
-        BigInteger srInv = rInv.multiply(s).mod(n);
-        BigInteger eInvrInv = rInv.multiply(eInv).mod(n);
-        return ECAlgorithms.sumOfTwoMultiplies(SECP256K1.getG(), eInvrInv, R, srInv).normalize();
     }
 
     /** keccak256(X || Y)[12..32] as 40 lowercase hex chars, no 0x — mirrors web3j Keys.getAddress. */
