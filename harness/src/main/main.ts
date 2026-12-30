@@ -153,7 +153,7 @@ app.on('before-quit', (event) => {
   const done = () => {
     if (finished) return;
     finished = true;
-    updates?.apply();
+    updates?.apply(reopen);
     if (reopen) updates.reopen();
     app.exit(0);
   };

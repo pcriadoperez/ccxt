@@ -53,7 +53,8 @@
     "win": {
       "target": [
         "nsis"
-      ]
+      ],
+      "artifactName": "CCXT-Harness-${version}-win-${arch}.${ext}"
     },
     "linux": {
       "target": [
