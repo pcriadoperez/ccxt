@@ -1,3 +1,5 @@
+// NO_AUTO_TRANSPILE
+
 import assert from 'assert';
 import ccxt from '../../../../ccxt.js';
 
