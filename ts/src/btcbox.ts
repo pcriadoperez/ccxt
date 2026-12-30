@@ -831,7 +831,8 @@ export default class btcbox extends Exchange {
             url = (this.urls['www'] as string) + '/' + path;
         } else {
             this.checkRequiredCredentials ();
-            const nonce = this.numberToString (this.nonce ());
+            // btcbox requires each nonce to be greater than the previous one for the key
+            const nonce = this.numberToString (this.incrementingNonce ());
             const query = this.extend ({
                 'key': this.apiKey,
                 'nonce': nonce,
