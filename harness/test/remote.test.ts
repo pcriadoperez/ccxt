@@ -85,7 +85,7 @@ test('a stranger is turned away, also while another phone is pairing, and wrong 
   assert.ok(c.engine.remote.view().pairing);
   await assert.rejects(p.link.pair(pairText(ticket, 'ab'.repeat(16))));
   assert.equal(c.engine.remote.view().pairing, undefined, 'five wrong codes end the pairing');
-  await assert.rejects(p.link.pair(text), /connected to that computer|already used/);
+  await assert.rejects(p.link.pair(text), /connected to that computer|already used|Could not reach/); // it stops listening a moment later
   assert.equal(c.engine.settings.remote?.phones.length ?? 0, 0);
 
   // Without a hello, or with one that brings no code, there is no way to a call.
