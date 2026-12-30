@@ -52,7 +52,7 @@ try {
   adb('install', apk);
   launch();
   await tap('Paste the code instead');
-  await tap('Code as text');
+  await tap('android.widget.EditText');
   adb('shell', 'input', 'text', engine.remote.view().pairing!.text);
   await wait(500);
   shot('1-pairing');
@@ -73,7 +73,7 @@ try {
   adb('shell', 'input', 'keyevent', 'BACK'); // closes the menu, not the app
   await tap('AI');
   await see('Hello. This answer appears on the computer and on the phone.');
-  await tap('Message');
+  await tap('android.widget.EditText');
   adb('shell', 'input', 'text', 'from%sthe%sphone');
   await wait(800);
   shot('4-typing');
@@ -106,7 +106,7 @@ try {
 } catch (e) {
   failed = true;
   console.error(e);
-  try { shot('failed'); console.error(adb('logcat', '-d', '-t', '20000').split('\n').filter((l) => /ccxt|chromium|AndroidRuntime|iroh|jna/i.test(l)).slice(-60).join('\n')); } catch { /* the phone is gone */ }
+  try { shot('failed'); find(''); console.error((adb('shell', 'cat', '/sdcard/ui.xml').match(/(text|content-desc|hint|class)="[^"]+"/g) ?? []).join(' ')); console.error(adb('logcat', '-d', '-t', '20000').split('\n').filter((l) => /CONSOLE|E AndroidRuntime|com\.ccxt|iroh/.test(l)).slice(-60).join('\n')); } catch { /* the phone is gone */ }
 }
 await engine.close();
 model.close();
