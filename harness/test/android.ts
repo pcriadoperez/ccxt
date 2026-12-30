@@ -1,0 +1,113 @@
+// The Android app in a running emulator or on a phone with USB debugging, against a real engine on this computer.
+// Everything is done by touch, as a person would. Run with: npm run test:android. SHOTS=<folder> says where the pictures go.
+// It removes the app first, and on an emulator it sets a screen lock (PIN 1234) for a moment.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Engine } from '../src/engine/engine';
+import { mockModel } from './mock-model';
+import { NOTHING, PROBE } from './probe';
+
+const root = path.join(import.meta.dirname, '..');
+const shots = process.env.SHOTS ?? path.join(root, 'android/build/shots');
+const apk = path.join(root, 'android/app/build/outputs/apk/release/app-release.apk');
+const id = 'com.ccxt.phone';
+const adb = (...args: string[]) => execFileSync('adb', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1e9 });
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const until = async (look: () => unknown, what: string, ms = 60_000) => { const end = Date.now() + ms; while (!look()) { if (Date.now() > end) throw new Error(`never happened: ${what}`); await wait(200); } };
+fs.mkdirSync(shots, { recursive: true });
+const shot = (name: string) => fs.writeFileSync(path.join(shots, `${name}.png`), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1e9 }));
+/** Where something with this text is on the screen now. */
+const find = (text: string) => {
+  try { adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml'); } catch { return undefined; }
+  const nodes = adb('shell', 'cat', '/sdcard/ui.xml').match(/<node [^>]*>/g) ?? [];
+  const box = nodes.filter((n) => n.includes(`"${text}"`)).pop()?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)?.slice(1).map(Number);
+  return box && [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2].map((v) => String(Math.round(v)));
+};
+const see = async (text: string, ms = 40_000) => { let at: string[] | undefined; await until(() => (at = find(text)), `"${text}" on the screen`, ms); return at!; };
+const tap = async (text: string) => { adb('shell', 'input', 'tap', ...(await see(text))); };
+const launch = () => adb('shell', 'am', 'start', '-W', '-n', `${id}/.Main`);
+
+const model = await mockModel({ 'from the phone': [{ text: 'And this one too.' }], 'hello from the computer': [{ text: 'Hello. This answer appears on the computer and on the phone.' }] });
+const events: [string, any][] = [];
+const engine = new Engine(fs.mkdtempSync(path.join(os.tmpdir(), 'harness-android-')), {}, path.join(root, 'playbooks'), (e, p) => events.push([e, p]));
+const asked: string[] = [];
+let probed = '';
+for (const [name, work] of Object.entries(engine.rpc) as [string, any][]) (engine.rpc as any)[name] = (args: any) => { asked.push(name); if (String(args?.id).startsWith('probe:')) probed = args.id.slice(6); return work(args); };
+let failed = false;
+try {
+  engine.rpc.saveProvider({ provider: { id: 'm', name: 'Mock', kind: 'openai', baseUrl: model.url, model: 'scripted' } });
+  const desk = (engine as any).desks[0];
+  const panel = (engine as any).savePanel(undefined, 'Probe', PROBE);
+  Object.assign(desk, { widgets: [
+    { id: 'a', kind: 'chart', props: { exchange: 'kraken', symbol: 'BTC/USD', timeframe: '15m' }, x: 0, y: 0, w: 8, h: 9 },
+    { id: 'b', kind: 'panel', props: { id: panel.id }, x: 0, y: 9, w: 8, h: 6 },
+    { id: 'c', kind: 'portfolio', props: {}, x: 8, y: 0, w: 4, h: 6 },
+  ] });
+  await engine.rpc.phonePair({});
+  console.log('relay:', engine.remote.view().reachable ? 'reachable' : 'not reachable');
+  try { adb('uninstall', id); } catch { /* it was not there */ }
+  adb('install', apk);
+  launch();
+  await tap('Paste the code instead');
+  await tap('Code as text');
+  adb('shell', 'input', 'text', engine.remote.view().pairing!.text);
+  await wait(500);
+  shot('1-pairing');
+  await tap('Connect');
+  await until(() => Object.keys(engine.remote.view().online).length, 'the phone connecting');
+  console.log('ok    it pairs with the code');
+  await until(() => asked.includes('subscribe'), 'the phone asking for live prices');
+  console.log('ok    it shows the desk and asks for live prices');
+  await until(() => probed, 'the panel running');
+  assert.deepEqual(JSON.parse(probed), NOTHING);
+  console.log('ok    a panel runs, and cannot reach the network, the app around it or the iPhone');
+  await engine.rpc.chat({ deskId: desk.id, text: 'hello from the computer' });
+  await wait(6000);
+  shot('2-desk');
+  await tap('Menu');
+  await see('Add a desk');
+  shot('3-menu');
+  adb('shell', 'input', 'keyevent', 'BACK'); // closes the menu, not the app
+  await tap('AI');
+  await see('Hello. This answer appears on the computer and on the phone.');
+  await tap('Message');
+  adb('shell', 'input', 'text', 'from%sthe%sphone');
+  await wait(800);
+  shot('4-typing');
+  await tap('Send');
+  await until(() => desk.chat.some((m: any) => m.role === 'user' && m.text === 'from the phone'), 'the message reaching the computer');
+  console.log('ok    the chat goes both ways');
+  adb('shell', 'input', 'keyevent', 'HOME');
+  await until(() => !Object.keys(engine.remote.view().online).length, 'the line ending with the app asleep');
+  launch();
+  await until(() => Object.keys(engine.remote.view().online).length, 'the phone coming back');
+  console.log('ok    it comes back by itself, without a code');
+  if (adb('shell', 'getprop', 'ro.kernel.qemu').trim() === '1') {
+    adb('shell', 'locksettings', 'set-pin', '1234');
+    try {
+      adb('shell', 'am', 'force-stop', id);
+      launch();
+      await see('Open your trading desk');
+      shot('5-locked');
+      adb('shell', 'input', 'text', '1234');
+      adb('shell', 'input', 'keyevent', 'ENTER');
+      await see('Menu');
+      await until(() => Object.keys(engine.remote.view().online).length, 'the phone after a restart');
+      console.log('ok    after a restart it asks who you are, then connects');
+    } finally { adb('shell', 'locksettings', 'clear', '--old', '1234'); }
+  }
+  engine.rpc.phoneRemove({ id: engine.settings.remote!.phones[0].id });
+  await see('Scan the code');
+  shot('6-removed');
+  console.log('ok    a removed phone goes back to the start');
+} catch (e) {
+  failed = true;
+  console.error(e);
+  try { shot('failed'); console.error(adb('logcat', '-d', '-t', '400').split('\n').filter((l) => /ccxt|chromium|AndroidRuntime|iroh|jna/i.test(l)).slice(-60).join('\n')); } catch { /* the phone is gone */ }
+}
+await engine.close();
+model.close();
+process.exit(failed ? 1 : 0);

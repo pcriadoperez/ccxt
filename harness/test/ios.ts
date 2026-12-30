@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Engine } from '../src/engine/engine';
 import { mockModel } from './mock-model';
+import { NOTHING, PROBE } from './probe';
 
 const root = path.join(import.meta.dirname, '..');
 const shots = process.env.SHOTS ?? path.join(root, 'ios/build/shots');
@@ -28,19 +29,6 @@ const model = await mockModel({ 'hello from the computer': [{ text: 'Hello. This
 const events: [string, any][] = [];
 const engine = new Engine(fs.mkdtempSync(path.join(os.tmpdir(), 'harness-ios-')), {}, path.join(root, 'playbooks'), (e, p) => events.push([e, p]));
 const asked: string[] = [];
-// A panel that tries to get out, and says through the one door it has what it managed.
-const PROBE = `<h1>Panel</h1><pre id="out"></pre><script>
-(async () => {
-  const got = {};
-  got.fetch = await fetch('https://example.com', { mode: 'no-cors' }).then(() => true, () => false);
-  got.image = await new Promise((r) => { const i = new Image(); i.onload = () => r(true); i.onerror = () => r(false); i.src = 'https://www.iroh.computer/favicon.ico'; });
-  got.webrtc = typeof RTCPeerConnection !== 'undefined';
-  try { got.around = Boolean(parent.document.body); } catch { got.around = false; }
-  got.native = await Promise.resolve().then(() => webkit.messageHandlers.native.postMessage({ op: 'confirm' })).then(() => true, () => false);
-  document.getElementById('out').textContent = JSON.stringify(got, null, 1);
-  await desk.metricHistory('probe:' + JSON.stringify(got));
-})();
-</script>`;
 let probed = '';
 for (const [name, work] of Object.entries(engine.rpc) as [string, any][]) (engine.rpc as any)[name] = (args: any) => { asked.push(name); if (String(args?.id).startsWith('probe:')) probed = args.id.slice(6); return work(args); };
 let failed = false;
@@ -63,7 +51,7 @@ try {
   await until(() => asked.includes('subscribe'), 'the phone asking for live prices');
   console.log('ok    it shows the desk and asks for live prices');
   await until(() => probed, 'the panel running');
-  assert.deepEqual(JSON.parse(probed), { fetch: false, image: false, webrtc: false, around: false, native: false });
+  assert.deepEqual(JSON.parse(probed), NOTHING);
   console.log('ok    a panel runs, and cannot reach the network, the app around it or the iPhone');
   await engine.rpc.chat({ deskId: desk.id, text: 'hello from the computer' });
   await wait(6000);

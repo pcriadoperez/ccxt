@@ -15,6 +15,8 @@ declare global {
       on(listener: (event: string, payload: any) => void): void;
       /** Only in the phone app. */
       phone?: {
+        /** Where Android serves panels from: it has no addresses of our own making. */
+        panels?: string;
         state(): LinkState;
         watch(watcher: (state: LinkState) => void): () => void;
         /** Opens the camera. Empty when the user closes it. */

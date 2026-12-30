@@ -143,10 +143,10 @@ button.chatgpt { background: #000; color: #fff; border-color: #555; padding: 9px
 .menu, .burger, .tabs, .shade { display: none; }
 @media (hover: none) { .grip .icon, .desk .icon { visibility: visible; } .chart-zoom { opacity: 1; } }
 .pricechart.drawing, .pricechart.drawing * { touch-action: none; }
-[data-platform=ios] :is(input, select, textarea) { font-size: 16px; } /* iOS zooms into anything smaller */
-[data-platform=ios] { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; } [data-platform=ios] body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; } [data-platform=ios] :is(.msg, .approval, pre, input, textarea) { -webkit-user-select: text; user-select: text; }
-[data-platform=ios] #root { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
-[data-platform=ios] :is(.drop, .plus-menu) { inset: auto 8px calc(8px + env(safe-area-inset-bottom)) 8px; margin: 0; position-area: none; width: auto; max-height: 65vh; } [data-platform=ios] :is(.drop, .plus-menu) button { padding-block: 10px; }
+:is([data-platform=ios], [data-platform=android]) :is(input, select, textarea) { font-size: 16px; } /* iOS zooms into anything smaller */
+:is([data-platform=ios], [data-platform=android]) { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; } :is([data-platform=ios], [data-platform=android]) body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; } :is([data-platform=ios], [data-platform=android]) :is(.msg, .approval, pre, input, textarea) { -webkit-user-select: text; user-select: text; }
+:is([data-platform=ios], [data-platform=android]) #root { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+:is([data-platform=ios], [data-platform=android]) :is(.drop, .plus-menu) { inset: auto 8px calc(8px + env(safe-area-inset-bottom)) 8px; margin: 0; position-area: none; width: auto; max-height: 65vh; } :is([data-platform=ios], [data-platform=android]) :is(.drop, .plus-menu) button { padding-block: 10px; }
 @media (max-width: 760px) {
   .app { display: flex; flex-direction: column; } .stage { flex: 1; } .link-banner { flex: none; }
   .rail { position: fixed; inset: 0 22% 0 0; z-index: 60; padding: calc(16px + env(safe-area-inset-top)) 10px calc(16px + env(safe-area-inset-bottom)); translate: -101% 0; visibility: hidden; transition: translate 0.18s, visibility 0.18s; border-right: 1px solid var(--line); } .menu-open .rail { translate: 0 0; visibility: visible; } .menu-open .shade { display: block; position: fixed; inset: 0; z-index: 55; background: #0008; border: 0; border-radius: 0; }

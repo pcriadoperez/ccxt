@@ -31,7 +31,7 @@ const emit = (event: string, payload: any) => {
   listeners.forEach((l) => l(event, payload));
 };
 
-const start = (window as any).phoneStart as { name: string; computer?: string };
+const start = (window as any).phoneStart as { name: string; computer?: string; platform?: string; panels?: string };
 const link = new Link({
   pipe, name: start.name,
   load: () => (start.computer ? JSON.parse(start.computer) : undefined),
@@ -46,6 +46,13 @@ const link = new Link({
   closed: (why: string) => onClosed(why),
   wake: () => link.wake(),
   sleep: () => link.sleep(),
+  /** Android's back gesture. False when there is nothing to close. */
+  back: () => {
+    const open = [...document.querySelectorAll('dialog[open]')].pop() as HTMLDialogElement | undefined;
+    const shade = document.querySelector<HTMLElement>('.shade');
+    if (open) open.close(); else shade?.click();
+    return Boolean(open || shade);
+  },
 };
 
 /** With real money around, whoever holds the phone has to prove who they are. Halting and declining never ask. */
@@ -57,7 +64,7 @@ const RISKY: Record<string, (args: any) => string | false> = {
 };
 
 window.harness = {
-  platform: 'ios',
+  platform: start.platform ?? 'ios',
   async call(method, args: any) {
     const reason = live && RISKY[method]?.(args);
     if (reason && !(await native({ op: 'confirm', reason }))) throw new Error('Not confirmed, so nothing was sent.');
@@ -74,6 +81,7 @@ window.harness = {
   openData: async () => {},
   on: (listener) => void listeners.add(listener),
   phone: {
+    panels: start.panels,
     state: () => link.state,
     watch: (watcher) => { watchers.add(watcher); return () => watchers.delete(watcher); },
     scan: () => native({ op: 'scan' }),

@@ -422,7 +422,7 @@ function Panel({ props, deskId }: Props) {
   if (!panel) return <Empty>This panel was removed.</Empty>;
   return (
     <div className="column fill">
-      <iframe ref={frame} key={version} className="grow" title={panel.title} sandbox="allow-scripts" src={`panel://${panel.id}/?v=${version}`} />
+      <iframe ref={frame} key={version} className="grow" title={panel.title} sandbox="allow-scripts" src={`${window.harness.phone?.panels ? window.harness.phone.panels + panel.id : `panel://${panel.id}/`}?v=${version}`} />
       {problem && <p className="error">{problem} <button className="link" onClick={() => void call('chat', { deskId, text: `The panel "${panel.title}" (${panel.id}) shows this error: ${problem}. Please fix it.` })}>Ask the AI to fix it</button></p>}
     </div>
   );
