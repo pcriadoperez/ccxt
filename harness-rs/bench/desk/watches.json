@@ -1,0 +1,1 @@
+[{"id":"watch_1a2c43e80a80320a3b","deskId":"desk_1a2c43e0d2e000fb30","name":"BTC falls 3% in an hour","condition":{"kind":"move","exchange":"okx","symbol":"BTC/USDT","pct":3.0,"minutes":60.0},"action":"notify","once":false}]
