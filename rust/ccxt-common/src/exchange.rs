@@ -2365,15 +2365,8 @@ pub trait ExchangeRuntime: crate::exchange_generated::ExchangeBase {
         } else {
             crate::exchange_stubs::synthesize_currencies_from_markets(&fetched, &self.precisionMode)
         };
-        let is_prediction = matches!(
-            self.has.get("prediction").cloned().unwrap_or(Value::Null),
-            Value::Bool(true),
-        );
-        if is_prediction {
-            let _ = self.dispatch_to_derived("set_markets", &[fetched, currencies_arg]).await;
-        } else {
-            <Self as crate::exchange_generated::ExchangeBase>::set_markets(self, fetched, &[currencies_arg]);
-        }
+        // the venue's own setMarkets where it has one (deepcoin, the prediction base)
+        let _ = self.dispatch_to_derived("set_markets", &[fetched, currencies_arg]).await;
         // Index markets_by_id by the secondary id (`id2`, e.g. apex's
         // crossSymbolName) too, so a WS handler that resolves a market from the
         // id2-based stream id (`safeMarket(data['s'])`) reaches the unified
@@ -3576,6 +3569,61 @@ mod http_error_tests {
         let mut core = BaseCore::new(Exchange::new(None));
         let error = fetch_error(&mut core, url).await;
         assert!(error.contains("ExchangeError"), "{error}");
+    }
+}
+
+/// loadMarkets hands the markets to the venue's own setMarkets, as `this.setMarkets` does in ts.
+#[cfg(test)]
+mod load_markets_tests {
+    use super::{DerivedExchange, Exchange, ExchangeRuntime};
+    use crate::Value;
+    use indexmap::IndexMap;
+
+    // Files the swap under a second id in its own setMarkets, the way deepcoin does.
+    struct AliasCore {
+        exchange: Exchange,
+    }
+    impl std::ops::Deref for AliasCore {
+        type Target = Exchange;
+        fn deref(&self) -> &Exchange { &self.exchange }
+    }
+    impl std::ops::DerefMut for AliasCore {
+        fn deref_mut(&mut self) -> &mut Exchange { &mut self.exchange }
+    }
+    impl DerivedExchange for AliasCore {}
+    impl crate::exchange_generated::ExchangeBase for AliasCore {
+        fn call_dynamic<'a>(&'a mut self, method: &'a str, args: &'a [Value])
+            -> std::pin::Pin<Box<dyn std::future::Future<Output = Value> + Send + 'a>>
+        {
+            Box::pin(async move {
+                match method {
+                    "fetch_markets" => {
+                        let mut market = IndexMap::new();
+                        for (key, value) in [("id", "BTC-USDT-SWAP"), ("symbol", "BTC/USDT:USDT"), ("base", "BTC"), ("quote", "USDT"), ("settle", "USDT"), ("type", "swap")] {
+                            market.insert(key.to_string(), Value::from(value));
+                        }
+                        Value::Array(vec![Value::Map(market)])
+                    }
+                    "set_markets" => {
+                        let stored = self.super_set_markets(args[0].clone(), args[1].clone());
+                        let mut by_id = self.markets_by_id.as_deref().cloned().unwrap_or_default();
+                        by_id.insert("BTCUSDT".to_string(), Value::Array(vec![stored.at("BTC/USDT:USDT").clone()]));
+                        self.markets_by_id = Some(std::sync::Arc::new(by_id));
+                        stored
+                    }
+                    _ => self.call_dynamic_base(method, args).await,
+                }
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn load_markets_runs_the_set_markets_of_the_venue() {
+        let mut core = AliasCore { exchange: Exchange::new(None) };
+        core.load_markets(false, crate::Params::none()).await.unwrap();
+        let by_id = core.markets_by_id.as_deref().unwrap();
+        assert!(by_id.contains_key("BTC-USDT-SWAP"));
+        assert!(by_id.contains_key("BTCUSDT"), "the venue's own set_markets must run");
     }
 }
 
