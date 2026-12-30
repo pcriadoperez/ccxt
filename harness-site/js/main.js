@@ -22,11 +22,11 @@ count.textContent = VENUES.length;
 
 // ---- connectors: each plugged source adds a clause to one instruction
 const PLUGS = [
-    { id: 'news', name: 'News feed', clause: 'When a headline mentions Solana', on: true },
+    { id: 'news', name: 'Trump’s posts', clause: 'When Trump posts about tariffs', on: true },
     { id: 'chain', name: 'On-chain data', clause: 'and a large wallet moves coins to an exchange', on: true },
     { id: 'cal', name: 'Your calendar', clause: 'unless I am in a meeting' },
     { id: 'sheet', name: 'A spreadsheet', clause: 'write the reason in my trading journal' },
-    { id: 'own', name: 'Your own server', clause: 'and score it with my model first' },
+    { id: 'own', name: 'Your own server', clause: 'but score it with my model first' },
 ];
 const jacks = $('#jacks'), rule = $('#rule'), cables = $('#cables');
 jacks.innerHTML = PLUGS.map((p) => `<button type="button" data-id="${p.id}" aria-pressed="${!!p.on}"><i></i>${p.name}</button>`).join('');
@@ -34,10 +34,10 @@ function patch () {
     const get = (id) => PLUGS.find((p) => p.id === id), rows = [], tail = [];
     const add = (to, id, text) => { if (get(id).on) to.push([text ?? get(id).clause, id]); };
     add(rows, 'news'); add(rows, 'chain', get('news').on ? undefined : 'When a large wallet moves coins to an exchange');
-    if (!rows.length) rows.push(['When SOL moves 3% in an hour']);
+    if (!rows.length) rows.push(['When Bitcoin drops 3% in an hour']);
     rows[rows.length - 1][0] += ',';
-    tail.push(['show me the SOL chart']); add(tail, 'own'); add(tail, 'cal'); tail[tail.length - 1][0] += '.';
-    if (get('sheet').on) tail.push(['If I trade it,'], [get('sheet').clause + '.', 'sheet']);
+    tail.push(['short Bitcoin with $25']); add(tail, 'own'); add(tail, 'cal'); tail[tail.length - 1][0] += '.';
+    if (get('sheet').on) tail.push(['Then'], [get('sheet').clause + '.', 'sheet']);
     rule.innerHTML = [...rows, ...tail].map(([t, id]) => (id ? `<mark data-id="${id}">${t}</mark>` : `<span>${t}</span>`)).join('');
     requestAnimationFrame(wire);
 }
