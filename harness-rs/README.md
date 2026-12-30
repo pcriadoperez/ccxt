@@ -28,3 +28,7 @@ cargo test --profile quick --no-default-features --features few
 ```
 
 The tests need no network: limits, approvals, halting, paper fills, strategies, backtests, watches, MCP, and the AI loop against a scripted model.
+
+## Compare with Electron
+
+`bench/measure.swift` starts a Mac app on a given data folder and measures it from outside: time until its window is on screen, memory and processor time of all its processes. `bench/desk` is the desk both apps are measured on. `bench/backtest.ts` and `cargo run --release -p harness-engine --example backtest` run the same backtest.

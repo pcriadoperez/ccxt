@@ -1,0 +1,41 @@
+{
+ "accounts": [
+  {
+   "id": "paper_okx",
+   "name": "Paper OKX",
+   "exchange": "okx",
+   "env": "paper",
+   "limits": {
+    "mode": "auto",
+    "maxOrderUsd": 5000.0,
+    "maxDailyUsd": 1000000.0,
+    "maxDailyLossUsd": 2000.0,
+    "maxOrdersPerMinute": 60.0,
+    "allowedSymbols": []
+   },
+   "paperStart": {
+    "USDT": 10000.0
+   }
+  },
+  {
+   "id": "paper_kucoin",
+   "name": "Paper KuCoin",
+   "exchange": "kucoin",
+   "env": "paper",
+   "limits": {
+    "mode": "auto",
+    "maxOrderUsd": 5000.0,
+    "maxDailyUsd": 1000000.0,
+    "maxDailyLossUsd": 2000.0,
+    "maxOrdersPerMinute": 60.0,
+    "allowedSymbols": []
+   },
+   "paperStart": {
+    "USDT": 10000.0
+   }
+  }
+ ],
+ "providers": [],
+ "mcp": [],
+ "maxWakesPerHour": 12
+}

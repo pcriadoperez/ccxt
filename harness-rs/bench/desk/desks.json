@@ -1,0 +1,106 @@
+[
+ {
+  "id": "desk_1a2c43e0d2e000fb30",
+  "name": "Build me an arbitrage desk for the big\u2026",
+  "state": "watching",
+  "widgets": [
+   {
+    "id": "w_1a2c43e80a802acc3e",
+    "kind": "arbitrage",
+    "props": {
+     "symbols": [
+      "BTC/USDT",
+      "ETH/USDT",
+      "SOL/USDT",
+      "XRP/USDT",
+      "DOGE/USDT"
+     ],
+     "exchanges": [
+      "okx",
+      "kucoin",
+      "bitget"
+     ],
+     "sizeUsd": 1000
+    },
+    "x": 0,
+    "y": 0,
+    "w": 8,
+    "h": 7
+   },
+   {
+    "id": "w_1a2c43e80a802b64c8",
+    "kind": "portfolio",
+    "props": {},
+    "x": 8,
+    "y": 0,
+    "w": 4,
+    "h": 7
+   },
+   {
+    "id": "w_1a2c43e80a802cf126",
+    "kind": "chart",
+    "props": {
+     "exchange": "okx",
+     "symbol": "BTC/USDT",
+     "timeframe": "15m"
+    },
+    "x": 0,
+    "y": 7,
+    "w": 5,
+    "h": 8
+   },
+   {
+    "id": "w_1a2c43e80a802d5e63",
+    "kind": "metric",
+    "title": "Gap after fees, basis points",
+    "props": {
+     "strategy": "strat_1a2c43e809300e01a4",
+     "keys": [
+      "BTC_net",
+      "ETH_net",
+      "SOL_net"
+     ]
+    },
+    "x": 5,
+    "y": 7,
+    "w": 4,
+    "h": 8
+   },
+   {
+    "id": "w_1a2c43e80a802e0e77",
+    "kind": "strategy",
+    "props": {
+     "id": "strat_1a2c43e809300e01a4"
+    },
+    "x": 9,
+    "y": 7,
+    "w": 3,
+    "h": 8
+   },
+   {
+    "id": "w_1a2c43e80a802ffe7d",
+    "kind": "orders",
+    "props": {},
+    "x": 0,
+    "y": 15,
+    "w": 8,
+    "h": 6
+   },
+   {
+    "id": "w_1a2c43e80a80308975",
+    "kind": "news",
+    "props": {},
+    "x": 8,
+    "y": 15,
+    "w": 4,
+    "h": 6
+   }
+  ],
+  "chat": [],
+  "usage": {
+   "input": 800,
+   "output": 80,
+   "cached": 0
+  }
+ }
+]
