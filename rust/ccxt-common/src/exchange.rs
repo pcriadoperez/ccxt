@@ -146,10 +146,22 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+/// What the cached http client was built with.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct HttpClientSettings {
+    timeout_ms: u64,
+    user_agent: Option<String>,
+    socks_proxy: Option<String>,
+    https_proxy: Option<String>,
+    http_proxy: Option<String>,
+    proxy: Option<String>,
+    validates_ssl: bool,
+}
+
 pub struct Internals {
     pub http_client:    Option<reqwest::Client>,
-    /// `validateServerSsl` the cached `http_client` was built with, so a later flip rebuilds it.
-    pub http_client_validates_ssl: bool,
+    /// Settings the cached `http_client` was built with, so a later change rebuilds it.
+    pub http_client_settings: HttpClientSettings,
     pub describe_cb:    Option<DescribeCallback>,
     pub last_rest_ts:   i64,
     pub headers:        HashMap<String, String>,
@@ -330,7 +342,7 @@ impl Default for Internals {
     fn default() -> Self {
         Self {
             http_client:      None,
-            http_client_validates_ssl: true,
+            http_client_settings: HttpClientSettings::default(),
             describe_cb:      None,
             last_rest_ts:     0,
             headers:          HashMap::new(),
@@ -1051,66 +1063,61 @@ impl Exchange {
 
     // ── http client ─────────────────────────────────────────────────────────
 
+    fn http_client_settings(&self) -> HttpClientSettings {
+        let field = |v: &Value| match v {
+            Value::Str(s) if !s.is_empty() => Some(s.to_string()),
+            _ => None,
+        };
+        let pick = |a: &Value, b: &Value| field(a).or_else(|| field(b));
+        HttpClientSettings {
+            timeout_ms: self.timeout_ms(),
+            user_agent: self.user_agent_str().map(str::to_owned),
+            socks_proxy: pick(&self.socksProxy, &self.socks_proxy),
+            https_proxy: pick(&self.httpsProxy, &self.https_proxy),
+            http_proxy: pick(&self.httpProxy, &self.http_proxy),
+            proxy: field(&self.proxy),
+            validates_ssl: self.validates_server_ssl(),
+        }
+    }
+
+    /// The cached client, rebuilt when a setting it was built with has changed.
     fn http_client(&mut self) -> &reqwest::Client {
-        let validates_ssl = self.validates_server_ssl();
-        if self.internals.http_client_validates_ssl != validates_ssl {
+        let settings = self.http_client_settings();
+        if self.internals.http_client_settings != settings {
             self.internals.http_client = None;
         }
         if self.internals.http_client.is_none() {
             let mut b = reqwest::Client::builder()
-                .timeout(std::time::Duration::from_millis(self.timeout_ms()))
+                .timeout(std::time::Duration::from_millis(settings.timeout_ms))
                 // Transparent gzip: many exchanges return large JSON payloads
                 // (binance spot exchangeInfo is ~17 MB raw vs ~0.3 MB gzipped).
                 // Other CCXT langs request gzip by default; without this rust
                 // downloads the full uncompressed body, dominating load time.
                 .gzip(true);
-            if let Some(ua) = self.user_agent_str() { b = b.user_agent(ua); }
+            if let Some(ua) = &settings.user_agent { b = b.user_agent(ua); }
             // Apply scheme-specific proxies. Order matters for reqwest's
             // proxy matcher: SOCKS catches everything when set, HTTP/HTTPS
-            // only match their own scheme. The legacy `proxy` (and its
-            // snake_case alias) plus tests' `httpsProxy` use the catch-all
-            // form via Proxy::all(...). The `socks` feature on `reqwest`
-            // is what makes `socks5://...` URIs actually route — without
-            // it `Proxy::all` would build but the connection silently
+            // only match their own scheme. The legacy `proxy` uses the
+            // catch-all form via Proxy::all(...). The `socks` feature on
+            // `reqwest` is what makes `socks5://...` URIs actually route —
+            // without it `Proxy::all` would build but the connection silently
             // never goes through SOCKS.
             let mut proxies: Vec<reqwest::Proxy> = Vec::new();
-            for field in [&self.socksProxy, &self.socks_proxy] {
-                if let Value::Str(s) = field {
-                    if !s.is_empty() {
-                        if let Ok(p) = reqwest::Proxy::all(s.as_ref()) { proxies.push(p); }
-                    }
-                }
-            }
-            for field in [&self.httpsProxy, &self.https_proxy] {
-                if let Value::Str(s) = field {
-                    if !s.is_empty() {
-                        if let Ok(p) = reqwest::Proxy::https(s.as_ref()) { proxies.push(p); }
-                    }
-                }
-            }
-            for field in [&self.httpProxy, &self.http_proxy] {
-                if let Value::Str(s) = field {
-                    if !s.is_empty() {
-                        if let Ok(p) = reqwest::Proxy::http(s.as_ref()) { proxies.push(p); }
-                    }
-                }
-            }
+            if let Some(Ok(p)) = settings.socks_proxy.as_deref().map(reqwest::Proxy::all) { proxies.push(p); }
+            if let Some(Ok(p)) = settings.https_proxy.as_deref().map(reqwest::Proxy::https) { proxies.push(p); }
+            if let Some(Ok(p)) = settings.http_proxy.as_deref().map(reqwest::Proxy::http) { proxies.push(p); }
             // Legacy single `proxy` setter (catch-all). Only honoured if
             // none of the scheme-specific fields fired.
             if proxies.is_empty() {
-                if let Value::Str(s) = &self.proxy {
-                    if !s.is_empty() {
-                        if let Ok(p) = reqwest::Proxy::all(s.as_ref()) { proxies.push(p); }
-                    }
-                }
+                if let Some(Ok(p)) = settings.proxy.as_deref().map(reqwest::Proxy::all) { proxies.push(p); }
             }
             for p in proxies { b = b.proxy(p); }
-            if !validates_ssl {
+            if !settings.validates_ssl {
                 // with rustls this also skips the hostname check
                 b = b.danger_accept_invalid_certs(true);
             }
             self.internals.http_client = Some(b.build().expect("reqwest client"));
-            self.internals.http_client_validates_ssl = validates_ssl;
+            self.internals.http_client_settings = settings;
         }
         self.internals.http_client.as_ref().unwrap()
     }
@@ -3576,6 +3583,38 @@ mod http_error_tests {
         let mut core = BaseCore::new(Exchange::new(None));
         let error = fetch_error(&mut core, url).await;
         assert!(error.contains("ExchangeError"), "{error}");
+    }
+
+    /// Accepts every connection and answers none.
+    fn silent_server() -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let held: Vec<_> = listener.incoming().collect();
+            drop(held);
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn a_timeout_set_after_the_first_request_applies_and_raises_request_timeout() {
+        let mut core = BaseCore::new(Exchange::new(None));
+        fetch_error(&mut core, serve_once("200 OK", "{}")).await;
+        core.set_timeout_ms(300);
+        let started = std::time::Instant::now();
+        let error = fetch_error(&mut core, silent_server()).await;
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "took {:?}", started.elapsed());
+        assert!(error.contains("RequestTimeout"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_proxy_set_after_the_first_request_applies() {
+        let mut core = BaseCore::new(Exchange::new(None));
+        fetch_error(&mut core, serve_once("200 OK", "{}")).await;
+        let proxy = serve_once("401 Unauthorized", "{}");
+        core.set_http_proxy(&proxy);
+        let error = fetch_error(&mut core, serve_once("200 OK", "{}")).await;
+        assert!(error.contains("AuthenticationError"), "the request must go through the proxy: {error}");
     }
 }
 

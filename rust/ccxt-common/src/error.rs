@@ -242,7 +242,7 @@ mod caught_error_tests {
 
 impl From<reqwest::Error> for ExchangeError {
     fn from(e: reqwest::Error) -> Self {
-        Self::new("NetworkError", e.to_string())
+        Self::new(if e.is_timeout() { "RequestTimeout" } else { "NetworkError" }, e.to_string())
     }
 }
 
