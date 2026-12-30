@@ -1015,7 +1015,8 @@ export default class coincheck extends Exchange {
             }
         } else {
             this.checkRequiredCredentials ();
-            const nonce = this.nonce ().toString ();
+            // coincheck requires each nonce to be greater than the previous one for the key
+            const nonce = this.incrementingNonce ().toString ();
             let queryString = '';
             if (method === 'GET') {
                 if (hasQuery) {
