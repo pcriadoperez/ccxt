@@ -1286,6 +1286,11 @@ export default class coinone extends Exchange {
         return addresses;
     }
 
+    override nonce (): int {
+        // the venue accepts any strictly-increasing integer, so use milliseconds: with the second-resolution base nonce a burst of N calls would leave incrementingNonce N seconds ahead of the clock
+        return this.milliseconds ();
+    }
+
     override sign (path: string, api: string[] = [ 'public' ], method: string = 'GET', params: Dict = {}): Dict {
         const apiName = api[0];
         const request = this.implodeParams (path, params);
@@ -1330,7 +1335,8 @@ export default class coinone extends Exchange {
             if (apiName === 'v2_1Private') {
                 nonce = this.uuid ();
             } else {
-                nonce = this.numberToString (this.nonce ());
+                // each nonce must be greater than the previous one for the key
+                nonce = this.numberToString (this.incrementingNonce ());
             }
             const json = this.json (this.extend ({
                 'access_token': this.apiKey,
