@@ -36,7 +36,7 @@
 		CC0000000000000000000007 = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/n0-computer/iroh-ffi";
-			requirement = { kind = upToNextMajorVersion; minimumVersion = 1.0.0; };
+			requirement = { kind = exactVersion; version = 1.2.0; };
 		};
 		CC0000000000000000000008 = { isa = XCSwiftPackageProductDependency; package = CC0000000000000000000007; productName = IrohLib; };
 		CC0000000000000000000009 = { isa = PBXBuildFile; productRef = CC0000000000000000000008; };

@@ -89,13 +89,18 @@ final class Screen: UIViewController, WKScriptMessageHandlerWithReply, WKNavigat
         asleepSince = .now
         cover.isHidden = false // also what the app switcher shows
         unlock.isHidden = true
-        var task = UIBackgroundTaskIdentifier.invalid
-        task = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(task) }
+        // A little time to say goodbye, so that the computer knows at once.
+        farewell = UIApplication.shared.beginBackgroundTask { [weak self] in self?.endFarewell() }
         Task {
             await tell("sleep")
             await line.sleep()
-            UIApplication.shared.endBackgroundTask(task)
+            endFarewell()
         }
+    }
+    private var farewell = UIBackgroundTaskIdentifier.invalid
+    private func endFarewell() {
+        UIApplication.shared.endBackgroundTask(farewell)
+        farewell = .invalid
     }
     func wake() {
         guard let since = asleepSince else { return } // the first time, right after the start
