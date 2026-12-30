@@ -23,6 +23,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ccxt.Exchange;
 import io.github.ccxt.base.JsonHelper;
 import io.github.ccxt.errors.NetworkError;
+import io.github.ccxt.errors.RequestTimeout;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
@@ -123,6 +124,7 @@ public class WsClient {
     // Config
     public long keepAlive = 30000;
     public int maxPingPongMisses = 3;
+    public long connectionTimeout = 10000; // in milliseconds, 0 disables it
     public boolean verbose = false;
     public boolean validateServerSsl = true;
     public boolean decompressBinary = true;
@@ -486,8 +488,14 @@ public class WsClient {
                         }
                     });
 
-            bootstrap.connect(host, port).sync();
-            handler.handshakeFuture().sync();
+            long deadline = System.nanoTime() + this.connectionTimeout * 1_000_000L;
+            ChannelFuture dial = bootstrap.connect(host, port);
+            if (!awaitUntil(dial, deadline) || !awaitUntil(handler.handshakeFuture(), deadline)) {
+                // reject first: closing the channel reports a plain disconnect
+                this.onError(new RequestTimeout("Connection to " + this.url + " failed due to a connection timeout"));
+                dial.cancel(false);
+                dial.channel().close();
+            }
 
         } catch (Exception e) {
             if (this.verbose) {
@@ -495,6 +503,16 @@ public class WsClient {
             }
             this.onError(e);
         }
+    }
+
+    /** Waits for a connect step and rethrows its failure. False once the deadline has passed. */
+    private boolean awaitUntil(ChannelFuture step, long deadline) throws InterruptedException {
+        if (this.connectionTimeout > 0
+                && !step.await(Math.max(0, deadline - System.nanoTime()), java.util.concurrent.TimeUnit.NANOSECONDS)) {
+            return false;
+        }
+        step.sync();
+        return true;
     }
 
     private void onOpen() {
