@@ -21,8 +21,9 @@ fs.mkdirSync(shots, { recursive: true });
 const shot = (name: string) => fs.writeFileSync(path.join(shots, `${name}.png`), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1e9 }));
 /** Where something with this text is on the screen now. */
 const find = (text: string) => {
-  try { adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml'); } catch { return undefined; }
-  const nodes = adb('shell', 'cat', '/sdcard/ui.xml').match(/<node [^>]*>/g) ?? [];
+  try { adb('shell', 'rm', '-f', '/sdcard/ui.xml'); adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml'); } catch { return undefined; }
+  let nodes: string[] = [];
+  try { nodes = adb('shell', 'cat', '/sdcard/ui.xml').match(/<node [^>]*>/g) ?? []; } catch { return undefined; }
   const box = nodes.filter((n) => n.includes(`"${text}"`)).pop()?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)?.slice(1).map(Number);
   return box && [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2].map((v) => String(Math.round(v)));
 };
@@ -72,19 +73,23 @@ try {
   console.log('ok    it shows the desk and asks for live prices');
   await until(() => probed, 'the panel running');
   assert.deepEqual(JSON.parse(probed), NOTHING);
-  console.log('ok    a panel runs, and cannot reach the network, the app around it or the iPhone');
+  console.log('ok    a panel runs, and cannot reach the network, the app around it or the phone');
   await engine.rpc.chat({ deskId: desk.id, text: 'hello from the computer' });
   await wait(6000);
   shot('2-desk');
+  engine.rpc.removeWidget({ deskId: desk.id, id: 'a' }); // the tool that reads the screen needs one without live prices
+  await wait(1500);
   await tap('Menu');
+  assert.equal(find('Price chart'), undefined);
+  console.log('ok    a change made on the computer shows on the phone');
   await see('Add a desk');
   shot('3-menu');
   adb('shell', 'input', 'keyevent', 'BACK'); // closes the menu, not the app
   await tap('AI');
   await see('Hello. This answer appears on the computer and on the phone.');
   await tap('android.widget.EditText');
-  adb('shell', 'input', 'text', 'from%sthe%sphone');
-  await wait(800);
+  for (const part of ['from', '%sthe', '%sphone']) { adb('shell', 'input', 'text', part); await wait(300); }
+  await see('from the phone');
   shot('4-typing');
   await tap('Send');
   await until(() => desk.chat.some((m: any) => m.role === 'user' && m.text === 'from the phone'), 'the message reaching the computer');
