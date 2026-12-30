@@ -7,7 +7,7 @@ const STEPS = [
     ['Eyes', 'Live prices, order books, news, and the lines you drew.'],
     ['Hands', 'Over 100 exchanges, charts, strategies, backtests and stops.'],
     ['Rules', 'A real account starts at $25 an order and $250 a day, and asks you first. The AI cannot change that.'],
-    ['Memory and an alarm clock', 'It keeps notes on how you trade, and wakes on a price, a headline or a time you set.'],
+    ['Memory and an alarm clock', 'Notes on you and on what its trades taught it. Checks in every 4 hours by day, or on a price or headline.'],
 ];
 const SLIP = [
     ['Price', '$142.10, live'],
