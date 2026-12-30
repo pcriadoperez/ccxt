@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, Notification, protocol, session, shell, Tray, utilityProcess, type UtilityProcess } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, Notification, powerSaveBlocker, protocol, session, shell, Tray, utilityProcess, type UtilityProcess } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { PanelSpec } from '../shared/types';
@@ -33,6 +33,7 @@ let updates: Updates;
 let quitting = false;
 let reopen = false;
 let nextId = 1;
+let awake: number | undefined;
 let panels: PanelSpec[] = [];
 let started!: () => void;
 /** The window opens before the keys are unlocked, so its first calls wait here. */
@@ -46,6 +47,7 @@ function startEngine() {
   child.on('message', (message: any) => {
     if (message.vault) return void vault.set(message.vault.name, message.vault.values ?? undefined).catch((e) => console.error('A sign-in could not be saved', e));
     if (message.event) {
+      if (message.event === 'awake') return stayAwake(message.payload);
       if (message.event === 'panels') panels = message.payload;
       if (message.event === 'notice') notify(message.payload.title, message.payload.text, message.payload.level === 'critical');
       if (message.event === 'attention') notify('Your approval is needed', message.payload.title, true);
@@ -83,6 +85,15 @@ function notify(title: string, body: string, urgent: boolean) {
   const n = new Notification({ title, body: body.slice(0, 300), urgency: urgent ? 'critical' : 'normal' });
   n.on('click', showWindow);
   n.show();
+}
+
+/** An idle computer would fall asleep and cut its phones off. The screen may still turn off, and closing a laptop still puts it to sleep. */
+function stayAwake(on: boolean) {
+  if (on) awake ??= powerSaveBlocker.start('prevent-app-suspension');
+  else if (awake !== undefined) {
+    powerSaveBlocker.stop(awake);
+    awake = undefined;
+  }
 }
 
 function showWindow() {

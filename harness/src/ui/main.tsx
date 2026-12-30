@@ -7,11 +7,12 @@ import '@fontsource/ibm-plex-mono/latin-400.css';
 import '@fontsource/vt323/latin-400.css';
 import 'react-grid-layout/css/styles.css';
 import './styles.css';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { GridLayout, useContainerWidth } from 'react-grid-layout';
 import type { Desk, Notice } from '../shared/types';
 import { Chat, Composer, type Held } from './chat';
+import { LinkBanner, phone, PhoneGate, useLink } from './phone';
 import { setLook } from './theme';
 import { ago, signed, tone, usd } from './format';
 import { Modal, ProviderForm, RestartToUpdate, SettingsDialog, UsageQuestion, type SettingsTab } from './settings';
@@ -26,6 +27,10 @@ const EXAMPLES = [
   'Compare funding rates across exchanges and explain the best carry trade right now',
   'Tell me when BTC moves more than 2% in 30 minutes, with the headlines that might explain it',
 ];
+
+/** Room for one thing at a time: a phone, or a tablet held upright beside another app. The desktop window never gets this small. */
+const narrow = matchMedia('(max-width: 760px)');
+const useNarrow = () => useSyncExternalStore((l) => { narrow.addEventListener('change', l); return () => narrow.removeEventListener('change', l); }, () => narrow.matches);
 
 function Rail({ active, onPick, onAbout }: { active: string; onPick: (id: string) => void; onAbout: () => void }) {
   const { desks } = useApp();
@@ -59,7 +64,7 @@ function Rail({ active, onPick, onAbout }: { active: string; onPick: (id: string
   );
 }
 
-function Top({ onSettings, onPick }: { onSettings: (t: SettingsTab) => void; onPick: (id: string) => void }) {
+function Top({ onSettings, onPick, desk, onMenu }: { onSettings: (t: SettingsTab) => void; onPick: (id: string) => void; desk?: Desk; onMenu: () => void }) {
   const { accounts, settings, approvals, notices } = useApp();
   const [list, setList] = useState(false);
   const { run } = useAction();
@@ -72,6 +77,7 @@ function Top({ onSettings, onPick }: { onSettings: (t: SettingsTab) => void; onP
   };
   return (
     <header className="top">
+      {desk && <button className="menu" onClick={onMenu}><span>{desk.name}</span><small className={desk.state}><i />{STATE[desk.state] || 'Desks'}</small></button>}
       {total(true)}{total(false)}
       <span className="grow" />
       {approvals.length > 0 && <button className="needs" onClick={() => approvals[0].deskId && onPick(approvals[0].deskId)}>{approvals.length === 1 ? '1 decision needs you' : `${approvals.length} decisions need you`}</button>}
@@ -102,6 +108,9 @@ function Toasts() {
   return <div className="toasts" role="status">{shown.map((n) => <div key={n.id} className={`alert ${n.level}`}><b>{n.title}</b><p>{n.text}</p><button className="icon" aria-label="Dismiss" onClick={() => setShown((s) => s.filter((x) => x.id !== n.id))}>×</button></div>)}</div>;
 }
 
+/** These fill the height they are given. The others are as tall as what they hold. */
+const ROOMY = new Set(['chart', 'book', 'equity', 'metric', 'compare', 'panel']);
+
 function Workspace({ desk }: { desk: Desk }) {
   const { width, containerRef, mounted } = useContainerWidth();
   const layout = useMemo(() => desk.widgets.map((w) => ({ i: w.id, x: w.x, y: w.y, w: w.w, h: w.h, minW: 2, minH: 2 })), [desk.widgets]);
@@ -111,7 +120,14 @@ function Workspace({ desk }: { desk: Desk }) {
     const moved = next.some((n) => { const w = desk.widgets.find((x) => x.id === n.i); return w && (w.x !== n.x || w.y !== n.y || w.w !== n.w || w.h !== n.h); });
     if (moved) void call('moveWidgets', { deskId: desk.id, widgets: next.map((n) => ({ id: n.i, x: n.x, y: n.y, w: n.w, h: n.h })) });
   };
+  const small = useNarrow();
   if (alone) return <main className="workspace"><div className="widget fill expanded"><Widget widget={alone} deskId={desk.id} expanded onExpand={() => setFull(undefined)} /></div></main>;
+  // The same windows in the same reading order, one below the other. Where they stand on the desktop is left alone.
+  if (small) return (
+    <main className="workspace stacked">
+      {[...desk.widgets].sort((a, b) => a.y - b.y || a.x - b.x).map((w) => <div key={w.id} className="widget" style={ROOMY.has(w.kind) ? { height: Math.min(w.h * 41, 420) } : { maxHeight: 420 }}><Widget widget={w} deskId={desk.id} onExpand={() => setFull(w.id)} /></div>)}
+    </main>
+  );
   return (
     <main className="workspace" ref={containerRef as any}>
       {mounted && <GridLayout width={width} layout={layout} gridConfig={{ cols: 12, rowHeight: 40, margin: [1, 1], containerPadding: [0, 0] }} dragConfig={{ enabled: true, handle: '.grip' }} onDragStop={save} onResizeStop={save}>
@@ -153,6 +169,10 @@ function App() {
   const [settings, setSettings] = useState<SettingsTab>();
   const [held, setHeld] = useState<Held>();
   const [asked, setAsked] = useState(false);
+  const small = useNarrow();
+  const link = useLink();
+  const [menu, setMenu] = useState(false);
+  const [view, setView] = useState<'desk' | 'ai'>('desk');
   useEffect(() => {
     const open = (e: Event) => setSettings((e as CustomEvent).detail);
     window.addEventListener('settings', open);
@@ -162,13 +182,17 @@ function App() {
   useEffect(() => setLook(look), [look]);
   if (!state) return <Starting />;
   const desk = state.desks.find((d) => d.id === picked) ?? state.desks[0];
-  const pick = (id: string) => { setPicked(id); localStorage.setItem('desk', id); };
+  const pick = (id: string) => { setMenu(false); setPicked(id); localStorage.setItem('desk', id); };
+  const waiting = state.approvals.filter((a) => !a.deskId || a.deskId === desk.id).length;
+  const split = desk.widgets.length > 0;
   const started = desk.chat.length > 0 || desk.widgets.length > 0;
   return (
-    <div className="app">
-      <Rail active={desk.id} onPick={pick} onAbout={() => setSettings('about')} />
-      <Top onSettings={setSettings} onPick={pick} />
-      <div className={`stage ${desk.widgets.length ? 'split-view' : ''}`}>
+    <div className={`app ${menu ? 'menu-open' : ''} ${link && link.phase !== 'online' ? 'away' : ''}`}>
+      <Rail active={desk.id} onPick={pick} onAbout={() => { setMenu(false); setSettings('about'); }} />
+      {menu && <button className="shade" aria-label="Close the list of desks" onClick={() => setMenu(false)} />}
+      <Top onSettings={setSettings} onPick={(id) => { pick(id); setView('ai'); }} desk={small ? desk : undefined} onMenu={() => setMenu(true)} />
+      <LinkBanner />
+      <div className={`stage ${split ? `split-view show-${view}` : ''}`}>
         {!started ? <Start key={desk.id} desk={desk} onNeedProvider={setHeld} /> : (
           <>
             {desk.widgets.length > 0 && <Workspace key={desk.id} desk={desk} />}
@@ -176,6 +200,12 @@ function App() {
           </>
         )}
       </div>
+      {small && split && (
+        <nav className="tabs" aria-label="View">
+          <button aria-pressed={view === 'desk'} onClick={() => setView('desk')}>Desk</button>
+          <button aria-pressed={view === 'ai'} onClick={() => setView('ai')}>AI{waiting > 0 ? <b className="count">{waiting}</b> : desk.state === 'working' && <i className="pulse" aria-label="Working" />}</button>
+        </nav>
+      )}
       <Toasts />
       {settings && <SettingsDialog tab={settings} onClose={() => setSettings(undefined)} />}
       {state.countsUsage && !state.settings.usage && !asked && <UsageQuestion onDone={() => setAsked(true)} />}
@@ -190,5 +220,5 @@ function App() {
 }
 
 document.documentElement.dataset.platform = window.harness.platform;
-createRoot(document.getElementById('root')!).render(<App />);
-void load();
+createRoot(document.getElementById('root')!).render(phone ? <PhoneGate><App /></PhoneGate> : <App />);
+if (!phone) void load(); // the phone loads when it has reached the computer

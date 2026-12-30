@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AccountConfig, AccountEnv, Limits, McpServerConfig, ProviderConfig } from '../shared/types';
 import type { ModelInfo } from '../engine/agent/providers';
 import { Logo } from './logo';
+import { phone, PhoneSettings } from './phone';
+import { Phones } from './phones';
 import { Recordings } from './recordings';
 import { ago, usd } from './format';
 import { call, useAction, useApp, useUpdate } from './store';
@@ -310,7 +312,7 @@ function McpServers() {
   );
 }
 
-function Phone() {
+function TelegramBot() {
   const { settings, telegram } = useApp();
   const t = settings.telegram;
   const [token, setToken] = useState('');
@@ -343,6 +345,8 @@ function Phone() {
     </>
   );
 }
+
+const Phone = () => <><Phones /><h4>Telegram</h4><TelegramBot /></>;
 
 /** What a count holds. usageEvent() in the engine sends exactly this. */
 const COUNTED = 'Once a day it sends a random number made for this copy, the app version, and your system and chip type. Never your keys, accounts, orders, chats or markets.';
@@ -397,14 +401,20 @@ function UpdateStatus() {
   );
 }
 
-function General() {
-  const { settings, playbooks, countsUsage } = useApp();
+function Look() {
   const [theme, choose] = useState(themeChoice());
   const { look } = useApp().settings;
+  return (
+    <Group label="Appearance"><div className="segments wide">{(['dark', 'light', 'system'] as ThemeChoice[]).map((t) => <button type="button" key={t} aria-pressed={!look && theme === t} onClick={() => { setTheme(t); choose(t); if (look) void call('clearLook'); }}>{t === 'dark' ? 'Dark' : t === 'light' ? 'Light' : 'Follow system'}</button>)}</div>{look && <small>The AI's look “{look.name}” is on. Choose one of these to leave it.</small>}</Group>
+  );
+}
+
+function General() {
+  const { settings, playbooks, countsUsage } = useApp();
   const [wakes, setWakes] = useState(String(settings.maxWakesPerHour));
   return (
     <>
-      <Group label="Appearance"><div className="segments wide">{(['dark', 'light', 'system'] as ThemeChoice[]).map((t) => <button type="button" key={t} aria-pressed={!look && theme === t} onClick={() => { setTheme(t); choose(t); if (look) void call('clearLook'); }}>{t === 'dark' ? 'Dark' : t === 'light' ? 'Light' : 'Follow system'}</button>)}</div>{look && <small>The AI's look “{look.name}” is on. Choose one of these to leave it.</small>}</Group>
+      <Look />
       <Field label="Times an hour the AI may wake itself" hint="Watches can start the AI while you are away, and each wake uses your AI credit. Strategies do not count: they run without the AI."><input className="num" inputMode="numeric" value={wakes} onChange={(e) => setWakes(e.target.value)} onBlur={() => void call('saveWakes', { value: wakes })} /></Field>
       <UpdateStatus />
       {countsUsage && <><h4>Privacy</h4><label className="check"><input type="checkbox" checked={settings.usage?.allowed ?? false} onChange={(e) => void call('saveUsage', { allowed: e.target.checked })} /><span>Send anonymous usage counts<small>{COUNTED} Turning this off deletes the random number.</small></span></label></>}
@@ -430,6 +440,7 @@ function About() {
   );
 }
 
+const PHONE_TABS = { phone: ['This phone', PhoneSettings], general: ['Look', Look], about: ['About', About] } as const;
 const TABS = { ai: ['AI', Providers], accounts: ['Accounts and limits', Accounts], mcp: ['MCP connectors', McpServers], phone: ['Phone', Phone], recordings: ['Recordings', () => <Recordings manage />], general: ['General', General], about: ['About', About] } as const;
 export type SettingsTab = keyof typeof TABS;
 
@@ -440,12 +451,13 @@ export function Modal({ label, onClose, children }: { label: string; onClose: ()
 }
 
 export function SettingsDialog({ tab, onClose }: { tab: SettingsTab; onClose: () => void }) {
-  const [at, setAt] = useState(tab);
-  const View = TABS[at][1];
+  const tabs: Partial<Record<SettingsTab, readonly [string, () => ReactNode]>> = phone ? PHONE_TABS : TABS;
+  const [at, setAt] = useState<SettingsTab>(tabs[tab] ? tab : 'phone');
+  const View = tabs[at]![1];
   return (
     <Modal label="Settings" onClose={onClose}>
       <div className="settings">
-        <nav><h2>Settings</h2>{(Object.keys(TABS) as SettingsTab[]).map((t) => <button key={t} aria-current={t === at ? 'page' : undefined} onClick={() => setAt(t)}>{TABS[t][0]}</button>)}<span className="grow" /><button onClick={onClose}>Close</button></nav>
+        <nav><h2>Settings</h2>{(Object.keys(tabs) as SettingsTab[]).map((t) => <button key={t} aria-current={t === at ? 'page' : undefined} onClick={() => setAt(t)}>{tabs[t]![0]}</button>)}<span className="grow" /><button onClick={onClose}>Close</button></nav>
         <div className="page"><View /></div>
       </div>
     </Modal>

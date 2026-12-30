@@ -1,0 +1,163 @@
+// The real desktop app and the phone's interface next to each other, over a real encrypted line on this computer.
+// A browser window of an iPhone's size stands in for the iPhone app; test/node-pipe.ts for its Swift part.
+// Run with: npm run test:phone (on a Linux server: xvfb-run -a npm run test:phone). SHOTS=<folder> keeps pictures.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { _electron, chromium } from 'playwright-core';
+import { mockModel } from './mock-model';
+import { nodePipe } from './node-pipe';
+
+const shots = process.env.SHOTS;
+const root = path.join(import.meta.dirname, '..');
+const model = await mockModel({
+  'build me a desk': [
+    { calls: [{ name: 'layout_set', args: { mode: 'replace', widgets: [
+      { kind: 'chart', props: { exchange: 'okx', symbol: 'BTC/USDT', timeframe: '15m' }, x: 0, y: 0, w: 8, h: 9 },
+      { kind: 'book', props: { exchange: 'okx', symbol: 'BTC/USDT' }, x: 8, y: 0, w: 4, h: 9 },
+      { kind: 'arbitrage', props: { symbols: ['BTC/USDT', 'ETH/USDT', 'SOL/USDT'], exchanges: ['okx', 'kucoin'], sizeUsd: 1000 }, x: 0, y: 9, w: 8, h: 6 },
+      { kind: 'portfolio', x: 8, y: 9, w: 4, h: 6 },
+      { kind: 'ticket', props: { exchange: 'okx', symbol: 'BTC/USDT' }, x: 0, y: 15, w: 4, h: 9 },
+      { kind: 'orders', x: 4, y: 15, w: 8, h: 6 },
+    ] } }] },
+    { text: 'Your desk is ready. **BTC** is on the chart, with the order book, prices across two exchanges and your paper accounts.' },
+  ],
+  'what do you see': [{ text: 'A quiet market. The spread on OKX is a fraction of a basis point.' }],
+});
+
+const data = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-phone-'));
+const app = await _electron.launch({ args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), ...(process.platform === 'linux' ? ['--password-store=basic'] : ['--use-mock-keychain']), '--force-device-scale-factor=2', root], cwd: root, env: { ...process.env, HARNESS_DATA: data, HARNESS_REMOTE_LOCAL: '1' } as any });
+const desktop = await app.firstWindow();
+const pipe = await nodePipe();
+const browser = await chromium.launch(fs.existsSync('/opt/pw-browsers/chromium') ? { executablePath: '/opt/pw-browsers/chromium' } : {});
+const phone = await (await browser.newContext({ viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })).newPage();
+const problems: string[] = [];
+for (const [name, page] of [['desktop', desktop], ['phone', phone]] as const) {
+  page.on('pageerror', (e) => problems.push(`${name}: ${e}`));
+  page.on('console', (m) => m.type() === 'error' && problems.push(`${name}: ${m.text()}`));
+}
+let scanned = '';
+let asked = 0;
+await phone.exposeFunction('__native', async (m: any) => {
+  if (m.op === 'connect') return pipe.connect(m.ticket);
+  if (m.op === 'send') return pipe.send(m.text);
+  if (m.op === 'close') return pipe.close();
+  if (m.op === 'scan') return scanned;
+  if (m.op === 'confirm') return ++asked > 0;
+});
+pipe.onText((text) => void phone.evaluate((t) => (window as any).phoneNative.text(t), text).catch(() => {}));
+pipe.onClosed((why) => void phone.evaluate((w) => (window as any).phoneNative.closed(w), why).catch(() => {}));
+await phone.addInitScript('globalThis.__name = (f) => f'); // tsx wraps functions with it
+await phone.addInitScript(() => {
+  (window as any).phoneStart = { name: 'Test iPhone' };
+  (window as any).webkit = { messageHandlers: { native: { postMessage: (m: unknown) => (window as any).__native(m) } } };
+});
+await phone.route('http://phone.test/**', (route) => route.fulfill(route.request().url().endsWith('/start.js') ? { body: '', contentType: 'text/javascript' } : { path: path.join(root, 'dist/ui', new URL(route.request().url()).pathname) }));
+
+const shot = async (name: string) => {
+  if (!shots) return;
+  fs.mkdirSync(shots, { recursive: true });
+  await Promise.all([phone.screenshot({ path: path.join(shots, `${name}-phone.png`) }), desktop.screenshot({ path: path.join(shots, `${name}-desktop.png`) })]);
+};
+const step = async (name: string, work: () => Promise<unknown>) => {
+  const t = Date.now();
+  try {
+    const note = await work();
+    console.log(`ok    ${name} (${Date.now() - t} ms)${note ? `: ${note}` : ''}`);
+  } catch (e: any) {
+    console.log(`FAIL  ${name}: ${e.message}`);
+    await shot(`failed-${name.replace(/\W+/g, '-')}`);
+    if (problems.length) console.log('Problems:\n' + problems.join('\n'));
+    process.exit(1); // the steps build on each other
+  }
+};
+const call = (method: string, args?: unknown) => desktop.evaluate(([m, a]: any) => (window as any).harness.call(m, a), [method, args]);
+desktop.setDefaultTimeout(15_000);
+phone.setDefaultTimeout(15_000);
+
+await step('the phone starts by asking for a code', async () => {
+  await phone.goto('http://phone.test/phone.html');
+  await phone.getByRole('button', { name: 'Scan the code' }).waitFor();
+});
+await step('one scan connects it', async () => {
+  await desktop.getByRole('button', { name: 'No, send nothing' }).click();
+  await desktop.getByRole('button', { name: 'Settings', exact: true }).click();
+  await call('saveProvider', { provider: { id: 'mock', name: 'Mock', kind: 'openai', baseUrl: model.url, model: 'scripted' }, secrets: { apiKey: 'none-needed' } });
+  await desktop.locator('.settings nav').getByRole('button', { name: 'Phone' }).click();
+  await desktop.getByRole('button', { name: 'Connect a phone' }).click();
+  await desktop.locator('.qr svg').waitFor();
+  await shot('1-pairing');
+  scanned = (await call('snapshot') as any).phones.pairing.text;
+  await phone.getByRole('button', { name: 'Scan the code' }).click();
+  await phone.getByRole('heading', { name: 'What should this desk do?' }).waitFor();
+  await desktop.locator('.item', { hasText: 'Test iPhone' }).getByText('Connected directly').waitFor();
+  await desktop.locator('.settings nav').getByRole('button', { name: 'Close' }).click();
+});
+await step('a request typed on the phone builds the desk on both', async () => {
+  await phone.getByRole('textbox', { name: 'Message' }).fill('build me a desk');
+  await phone.getByRole('button', { name: 'Send', exact: true }).click();
+  await desktop.locator('.workspace .widget').nth(5).waitFor();
+  await phone.locator('.stacked .widget').nth(5).waitFor();
+  assert.equal(await phone.locator('.widget h3').allInnerTexts().then((t) => t.sort().join()), await desktop.locator('.widget h3').allInnerTexts().then((t) => t.sort().join()));
+  await desktop.getByText('Your desk is ready.').waitFor();
+});
+await step('live prices arrive on the phone', async () => {
+  await phone.locator('.book .level').first().waitFor({ timeout: 25_000 });
+  await phone.waitForTimeout(3000);
+  await shot('2-desk');
+  await phone.locator('.stacked').evaluate((el) => el.scrollTo(0, 780));
+  await phone.waitForTimeout(400);
+  await shot('3-desk-lower');
+  await phone.locator('.stacked').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await phone.waitForTimeout(400);
+  await shot('4-desk-end');
+});
+await step('a question typed on the desktop is answered on both', async () => {
+  await desktop.getByRole('textbox', { name: 'Message' }).fill('what do you see');
+  await desktop.getByRole('button', { name: 'Send', exact: true }).click();
+  await phone.locator('.tabs').getByRole('button', { name: 'AI' }).click();
+  for (const page of [phone, desktop]) {
+    await page.locator('.msg.user', { hasText: 'what do you see' }).waitFor();
+    await page.getByText('A quiet market.').waitFor();
+  }
+  await shot('5-chat');
+});
+await step('a paper order from the phone shows on the desktop', async () => {
+  await phone.locator('.tabs').getByRole('button', { name: 'Desk' }).click();
+  await phone.locator('.ticket input').first().fill('0.001');
+  await phone.locator('.ticket button.primary').click();
+  await phone.locator('.ticket').getByText(/Filled at/).waitFor();
+  await desktop.locator('.widget', { hasText: 'Orders' }).getByText('BTC/USDT').first().waitFor();
+  assert.equal(asked, 0, 'paper money needs no Face ID');
+});
+await step('nothing on the phone is wider than its screen', async () => {
+  const wide = await phone.evaluate(() => [...document.querySelectorAll('body *')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 1 && !el.closest('.rail, .scroll-x, .body, .segments, .chart-area, table, nav'); }).slice(0, 5).map((el) => `${el.tagName}.${el.className}`));
+  assert.deepEqual(wide, []);
+});
+await step('the list of desks, settings and halting', async () => {
+  await phone.locator('.menu').click();
+  await phone.locator('.rail .pick').first().waitFor();
+  await phone.waitForTimeout(300);
+  await shot('6-desks');
+  await phone.locator('.shade').click({ position: { x: 370, y: 400 } });
+  await phone.getByRole('button', { name: 'Settings', exact: true }).click();
+  await phone.getByText('can only be changed on the computer').waitFor();
+  await shot('7-settings');
+  await phone.locator('.settings nav').getByRole('button', { name: 'Close' }).click();
+  await phone.getByRole('button', { name: 'Halt trading' }).click();
+  await desktop.getByRole('button', { name: /Trading is halted/ }).waitFor();
+  await desktop.getByRole('button', { name: /Trading is halted/ }).click();
+  await phone.getByRole('button', { name: 'Halt trading' }).waitFor();
+});
+await step('a removed phone goes back to the start', async () => {
+  await call('phoneRemove', { id: pipe.id });
+  await phone.getByText('not connected to that computer any more').waitFor();
+  await shot('8-removed');
+});
+if (problems.length) { console.log('Problems:\n' + problems.join('\n')); process.exitCode = 1; }
+await browser.close();
+await app.close();
+await pipe.quit();
+model.close();
+process.exit();

@@ -12,6 +12,8 @@
     "start": "node build.mjs && electron .",
     "test": "tsx --test test/*.test.ts",
     "test:app": "node build.mjs && tsx test/app.ts",
+    "ios": "node build.mjs && open ios/CCXT.xcodeproj",
+    "test:phone": "node build.mjs && tsx test/phone.ts",
     "test:account": "tsx test/account.ts",
     "test:live": "tsx test/live.ts",
     "test:record": "tsx test/record.ts",
@@ -62,9 +64,11 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
     "@modelcontextprotocol/client": "^2.6.0",
+    "@number0/iroh": "^2.0.0",
     "ccxt": "^4.6.0",
     "openai": "^7.82.1",
     "quickjs-emscripten": "^0.32.0",
+    "uqr": "^0.1.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {

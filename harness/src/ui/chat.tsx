@@ -90,7 +90,7 @@ export function Composer({ desk, big, onNeedProvider }: { desk: Desk; big?: bool
     });
   };
   const box = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => box.current?.focus(), [desk.id]);
+  useEffect(() => { if (!window.harness.phone) box.current?.focus(); }, [desk.id]); // on a phone this would raise the keyboard
   useEffect(() => {
     const start = (e: Event) => { setText((t) => (e as CustomEvent).detail + t); box.current?.focus(); };
     window.addEventListener('compose', start);

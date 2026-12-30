@@ -132,3 +132,36 @@ dialog { border: 1px solid var(--line); border-radius: 8px; background: var(--bg
 .about { display: flex; gap: 14px; align-items: center; } .about small { display: block; } a.button { border: 1px solid var(--line); border-radius: 5px; background: var(--raised); color: var(--text); padding: 5px 12px; text-decoration: none; }
 .notes { white-space: pre-line; }
 button.chatgpt { background: #000; color: #fff; border-color: #555; padding: 9px 18px; justify-self: start; }
+
+/* Pairing, in the desktop's settings. The code is always dark on white, which cameras read best. */
+.pairing { display: grid; grid-template-columns: 220px 1fr; gap: 18px; align-items: start; } .pairing > div:last-child { display: grid; gap: 10px; } .qr { background: #fff; border-radius: 6px; line-height: 0; } .qr svg { width: 100%; height: auto; }
+
+/* The phone app, and any window too small for columns. */
+.pair-phone { min-height: 100%; display: grid; gap: 16px; align-content: center; justify-items: start; max-width: 420px; margin: 0 auto; padding: 24px; } .pair-phone h1 { font-size: 25px; line-height: 1.2; } .pair-phone form { display: flex; width: 100%; } .pair-phone > .primary { justify-self: stretch; padding: 12px; }
+.link-banner { background: var(--raised); color: var(--muted); padding: 7px 14px; font-size: 13px; grid-column: 1 / -1; } .link-banner.offline { background: var(--accent); color: var(--on-accent); }
+.away :is(.workspace, .messages) { opacity: 0.55; }
+.menu, .tabs, .shade { display: none; }
+@media (hover: none) { .grip .icon, .desk .icon { visibility: visible; } .chart-zoom { opacity: 1; } }
+.pricechart.drawing, .pricechart.drawing * { touch-action: none; }
+[data-platform=ios] :is(input, select, textarea) { font-size: 16px; } /* iOS zooms into anything smaller */
+[data-platform=ios] { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; } [data-platform=ios] body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; } [data-platform=ios] :is(.msg, .approval, pre, input, textarea) { -webkit-user-select: text; user-select: text; }
+[data-platform=ios] #root { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+[data-platform=ios] :is(.drop, .plus-menu) { inset: auto 8px calc(8px + env(safe-area-inset-bottom)) 8px; margin: 0; position-area: none; width: auto; max-height: 65vh; } [data-platform=ios] :is(.drop, .plus-menu) button { padding-block: 10px; }
+@media (max-width: 760px) {
+  .app { display: flex; flex-direction: column; } .stage { flex: 1; } .link-banner { flex: none; }
+  .rail { position: fixed; inset: 0 22% 0 0; z-index: 60; padding: calc(16px + env(safe-area-inset-top)) 10px calc(16px + env(safe-area-inset-bottom)); translate: -101% 0; visibility: hidden; transition: translate 0.18s, visibility 0.18s; border-right: 1px solid var(--line); } .menu-open .rail { translate: 0 0; visibility: visible; } .menu-open .shade { display: block; position: fixed; inset: 0; z-index: 55; background: #0008; border: 0; border-radius: 0; }
+  .pick { padding: 11px 10px; font-size: 15px; } .add { padding: 10px; }
+  .top { flex-wrap: wrap; gap: 8px; padding: 8px 12px; } .top > .grow { display: none; } .top button { padding: 7px 11px; }
+  .menu { display: block; flex: 1 1 100%; text-align: left; border: 0; background: none; padding: 2px 0 !important; min-width: 0; } .menu span { display: block; font-weight: 600; font-size: 16px; overflow: hidden; text-overflow: ellipsis; } .menu small { display: flex; align-items: center; gap: 6px; } .menu i { width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--muted); } .menu .working i, .menu .blocked i { background: var(--accent); border-color: var(--accent); } .menu .watching i { border-color: var(--up); }
+  .total { margin: 0; flex-wrap: wrap; gap: 0 8px; flex: 1 1 100%; } .total small { width: auto; } .total b { font-size: 16px; }
+  .top .halt, .top .resume { margin-left: auto; } .popover { right: auto; left: 0; width: min(360px, calc(100vw - 24px)); }
+  .split-view { display: flex; flex-direction: column; } .split-view > * { flex: 1; } .show-desk > .chat, .show-ai > .workspace { display: none; }
+  .stacked { display: flex; flex-direction: column; gap: 1px; padding-bottom: 8px; -webkit-overflow-scrolling: touch; } .stacked .widget { flex: none; } .grip { cursor: default; } .grip h3 { font-size: 13.5px; } .grip .icon { padding: 6px 9px; }
+  .stacked .body:not(.flush) { overflow-x: auto; } .tools-rail { width: 34px; } .tools-rail button { height: 34px; }
+  .tabs { display: flex; flex: none; background: var(--back); padding-bottom: env(safe-area-inset-bottom); } .tabs button { flex: 1; border: 0; border-radius: 0; background: none; padding: 13px; font-size: 15px; color: var(--muted); } .tabs [aria-pressed='true'] { color: var(--text); font-weight: 600; box-shadow: inset 0 2px 0 var(--accent); }
+  .tabs .count { background: var(--accent); color: var(--on-accent); border-radius: 9px; padding: 0 6px; margin-left: 7px; font-size: 12px; } .tabs i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-left: 7px; animation: pulse 0.8s infinite alternate; }
+  .stage:not(.split-view) { padding-bottom: env(safe-area-inset-bottom); } .toasts { left: 12px; right: 12px; width: auto; bottom: calc(64px + env(safe-area-inset-bottom)); }
+  .start { padding: 18px; place-items: start stretch; } .start h1 { font-size: 22px; } .msg { font-size: 15px; } .approval .bar button { padding: 10px 18px; } .approval .bar { flex-wrap: wrap; }
+  dialog { max-width: calc(100vw - 16px); } .confirm, .confirm.wide { width: auto; } .choices, .pair, .picks { grid-template-columns: 1fr; }
+  .settings { display: flex; flex-direction: column; width: calc(100vw - 16px); height: 82vh; } .settings nav { flex-direction: row; overflow-x: auto; padding: 8px; border: 0; border-bottom: 1px solid var(--line); } .settings nav h2 { display: none; } .page { padding: 16px; }
+}

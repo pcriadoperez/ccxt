@@ -16,6 +16,7 @@ import { cleanChartProps, cleanDrawing, describeDrawing, drawingLines, drawingNa
 import { describeOrder, readIntent } from '../shared/order';
 import { Orders } from './orders';
 import { Recorder } from './recorder';
+import { Remote } from './remote';
 import { Store, uid } from './store';
 import { Strategies } from './strategies';
 import { Telegram } from './telegram';
@@ -41,6 +42,8 @@ export class Engine {
   readonly news: News;
   readonly mcp: Mcp;
   readonly telegram: Telegram;
+  readonly remote: Remote;
+  private readonly emit: Emit;
   settings: Settings;
   private desks: Desk[];
   private agents = new Map<string, Agent>();
@@ -62,7 +65,11 @@ export class Engine {
   private followers = new Map<string, NodeJS.Timeout>();
   private equityTimer = setInterval(() => this.recordEquity(), 60_000);
 
-  constructor(dir: string, private secrets: Secrets, private playbookDir: string, private emit: Emit) {
+  constructor(dir: string, private secrets: Secrets, private playbookDir: string, emit: Emit) {
+    this.emit = (event, payload) => {
+      emit(event, payload);
+      this.remote?.event(event, payload);
+    };
     this.store = new Store(dir);
     this.settings = this.store.read<Settings>('settings.json', {
       accounts: [
@@ -93,6 +100,25 @@ export class Engine {
       decide: (id, ok) => this.decide(id, ok, ok ? 'Approved by you on Telegram.' : 'Declined by you on Telegram.'),
       changed: () => this.dirty.add('telegram'),
     });
+    this.remote = new Remote({
+      settings: () => this.settings.remote,
+      save: (next) => {
+        this.settings.remote = next;
+        this.saveSettings();
+        this.sayAwake();
+      },
+      key: () => this.secrets.remote?.key,
+      saveKey: (key) => {
+        this.secrets.remote = { key };
+        this.emit('vault', { name: 'remote', values: { key } });
+      },
+      snapshot: () => this.snapshot(),
+      call: (method, args: any) => (method === 'decide' ? this.decide(args.id, Boolean(args.ok), args.ok ? 'Approved on your phone.' : 'Declined on your phone.') : this.rpc[method](args)),
+      panel: (desk, method, args) => this.panel(desk, method, args),
+      notice: (...a) => this.notice(...a),
+      changed: () => this.dirty.add('phones'),
+    });
+    this.sayAwake();
     this.orders = new Orders(this.store, this.markets, {
       settings: () => this.settings,
       approve: (r) => this.approve(r),
@@ -437,6 +463,11 @@ export class Engine {
     return text;
   }
 
+  /** With a phone paired, an idle computer that falls asleep would cut it off. */
+  private sayAwake() {
+    this.emit('awake', Boolean(this.settings.remote?.phones.length && this.settings.remote.keepAwake));
+  }
+
   private recordEquity() {
     const views = this.orders.views();
     if (!views.length || views.some((v) => v.error || !v.dayStartUsd)) return; // a missing account would look like a loss
@@ -477,6 +508,7 @@ export class Engine {
       case 'news': return this.news.items.slice(0, 100);
       case 'mcp': return this.mcp.views();
       case 'telegram': return this.telegram.view;
+      case 'phones': return this.remote.view();
       case 'settings': return this.settings;
       case 'approvals': return [...this.approvals.values()].map((a) => a.approval);
       case 'playbooks': return this.playbooks();
@@ -492,7 +524,7 @@ export class Engine {
     return {
       settings: this.settings, desks: this.deskViews(), accounts: this.orders.views(), strategies: [...this.strategies.views.values()], watches: this.watches.all,
       approvals: [...this.approvals.values()].map((a) => a.approval), notices: this.notices, orders: this.orders.records.slice(-200), news: this.news.items.slice(0, 100),
-      mcp: this.mcp.views(), telegram: this.telegram.view, panels: this.panels, playbooks: this.playbooks(), equity: this.equity, recordings: this.recordings(), countsUsage: this.usage.available,
+      mcp: this.mcp.views(), telegram: this.telegram.view, phones: this.remote.view(), panels: this.panels, playbooks: this.playbooks(), equity: this.equity, recordings: this.recordings(), countsUsage: this.usage.available,
     };
   }
 
@@ -710,6 +742,10 @@ export class Engine {
       } else if (old) this.settings.telegram = { ...old, alerts: Boolean(alerts ?? old.alerts), approvals: Boolean(approvals ?? old.approvals) };
       this.saveSettings();
     },
+    phonePair: () => this.remote.pair(),
+    phonePairStop: () => this.remote.stopPairing(),
+    phoneRemove: ({ id }) => this.remote.remove(String(id)),
+    phoneKeepAwake: ({ on }) => this.remote.keepAwake(Boolean(on)),
     testTelegram: () => this.telegram.test(),
     removeTelegram: () => {
       this.telegram.stop();
@@ -800,6 +836,7 @@ export class Engine {
     this.store.write('desks.json', this.desks);
     for (const a of this.agents.values()) a.stop();
     this.telegram.stop();
+    await this.remote.close();
     this.strategies.close();
     this.watches.close();
     await this.recorder.close();

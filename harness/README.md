@@ -46,14 +46,23 @@ The AI works the same chart. With every message it gets your drawings with their
 
 ## Your phone
 
-Settings, Phone connects a Telegram bot that you create yourself. The app sends its alerts there, and asks for approvals with Approve and Decline buttons. It fetches the answers from Telegram, so nothing on your computer is open to the internet. The bot obeys one Telegram account, the one that sent the pairing code. An approval that nobody answers within 10 minutes is declined, also when the computer slept in between, and limits are checked again after you approve. The text of alerts and approvals passes through Telegram. Exchange keys do not.
+**The iPhone app** (`ios/`) shows the same desks, chat, orders and approvals as the computer, live in both directions. What you type on one appears on the other while the AI answers. In Settings, Phone, choose Connect a phone, and scan the code with the app. There is no account and no server of ours, and the computer has to be on with the app running.
+
+- **The line** is [iroh](https://www.iroh.computer), a QUIC connection between the two devices, encrypted end to end. It is direct on the same Wi-Fi and mostly also from outside. Where a network does not allow that, a relay passes on data it cannot read. The relays and the lookup that lets the phone find the computer are the free public ones of iroh's makers, who see the addresses and the amount of data. They call these fit for development and testing, so a release needs its own or paid ones.
+- **Pairing.** The code works once, for five minutes, and five wrong tries end it. After that the computer accepts only the phone's own key, which stays in the iPhone's Keychain. The computer announces each new phone and lists them all, and Remove cuts one off at once. A phone unused for 30 days has to pair again.
+- **What a phone may do** is a list in `src/engine/remote.ts`. Keys, account limits, AI providers, connectors and other phones can only be changed on the computer, and the phone never receives keys. The app asks for Face ID when it opens, and again before an order, an approval, resuming or starting a strategy when a real-money account is connected. Halting never asks.
+- **When the line drops**, the phone says so and connects again by itself. An order that was under way is never sent twice.
+- To build it: `npm run ios` on a Mac with Xcode 16 or later, choose your team under Signing, and run it on your iPhone.
+
+**Telegram.** The same page connects a Telegram bot that you create yourself. The app sends its alerts there, and asks for approvals with Approve and Decline buttons. It fetches the answers from Telegram, so nothing on your computer is open to the internet. The bot obeys one Telegram account, the one that sent the pairing code. An approval that nobody answers within 10 minutes is declined, also when the computer slept in between, and limits are checked again after you approve. The text of alerts and approvals passes through Telegram. Exchange keys do not.
 
 | Folder | Holds |
 |---|---|
-| `src/engine` | Market streams, brokers (paper and real), limits, strategy sandbox, backtest, recorder and replay, watches, news, MCP, Telegram |
+| `src/engine` | Market streams, brokers (paper and real), limits, strategy sandbox, backtest, recorder and replay, watches, news, MCP, Telegram, phones |
 | `src/engine/agent` | AI providers, prompt, tools, conversation loop |
 | `src/main` | Windows, encrypted key storage, sealed frames for panels |
-| `src/ui` | Interface |
+| `src/ui` | Interface, on the computer and on the phone |
+| `src/phone`, `ios` | What stands between the interface and the engine on an iPhone: the line in TypeScript, and the app in Swift |
 | `playbooks` | Instructions the AI reads when a task needs them. Your own go in the app's data folder |
 
 ## Safety
@@ -93,10 +102,13 @@ npm run test:record  # record live order books for 18 minutes, then backtest on 
 npm run test:account # small orders on a demo or testnet account; see the top of the file
 npm run test:update  # builds two versions and turns the first into the second
 npm run test:app     # the real app, with a scripted model (Linux server: xvfb-run -a)
+npm run test:phone   # the real app and the phone's interface next to each other, over a real encrypted line
 ```
 
 ## Limits to know about
 
+- The iPhone app holds one computer at a time, and gets no alerts while it is closed. Use Telegram for those.
+- A computer that sleeps cannot be reached. While a phone is paired the app keeps it awake, which you can turn off, but a closed laptop lid may still put it to sleep.
 - OKX accounts from Europe are the exchange `myokx`, and trade USDC or EUR markets rather than USDT.
 - Candle backtests rebuild order books from closes, so they say little about arbitrage and market making. Use recordings for those.
 - Recordings start when you start them, and have gaps while the app is closed or the computer sleeps. They hold the best 20 price levels unless the AI asks for up to 50. The files follow [docs/recording-format.md](docs/recording-format.md), so data from other sources can be replayed too.

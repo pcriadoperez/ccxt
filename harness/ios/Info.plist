@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSCameraUsageDescription</key>
+	<string>To scan the code that connects this phone to your computer, and to take pictures for the AI.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>To make sure it is you before the app opens or an order with real money is sent.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>To reach your computer directly when both are on the same Wi-Fi.</string>
+</dict>
+</plist>

@@ -1,3 +1,6 @@
 node_modules/
 dist/
 release/
+ios/build/
+ios/App/Assets.xcassets/AppIcon.appiconset/icon.png
+xcuserdata/
