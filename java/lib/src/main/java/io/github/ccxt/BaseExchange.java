@@ -3264,8 +3264,8 @@ public class BaseExchange implements SharedExchangeSurface {
         requestBuilder.uri(URI.create(escapeIllegalUriChars(url)));
 
         // Apply HTTP timeout
+        long timeoutMs = 0;
         if (this.timeout != null) {
-            long timeoutMs;
             if (this.timeout instanceof Number) {
                 timeoutMs = ((Number) this.timeout).longValue();
             } else {
@@ -3325,9 +3325,23 @@ public class BaseExchange implements SharedExchangeSurface {
         HttpRequest request = requestBuilder.build();
 
         // Use sendAsync for non-blocking I/O — no thread is blocked during network I/O
-        return this.httpClient.sendAsync(request, java.net.http.HttpResponse.BodyHandlers.ofByteArray())
-                .thenApply(response -> processResponse(response, url, method, headers, body))
-                .exceptionally(e -> throwMappedNetworkException(e, method, url));
+        CompletableFuture<HttpResponse<byte[]>> pending = this.httpClient.sendAsync(request, java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+        CompletableFuture<HttpResponse<byte[]>> whole = pending;
+        if (timeoutMs > 0) {
+            // the timeout of the request ends with the response headers, a body that stalls needs its own
+            whole = pending.copy().orTimeout(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+            whole.whenComplete((response, e) -> cancelTimedOutRequest(pending, e));
+        }
+        // failures hop off the shared timer thread, which must not run the caller's continuations
+        return whole.thenApply(response -> processResponse(response, url, method, headers, body))
+                .exceptionallyAsync(e -> throwMappedNetworkException(e, method, url), Exchange.VIRTUAL_EXECUTOR);
+    }
+
+    /** Closes the connection of a request that ran into the timeout. */
+    private static void cancelTimedOutRequest(CompletableFuture<HttpResponse<byte[]>> pending, Throwable e) {
+        if (e instanceof java.util.concurrent.TimeoutException) {
+            pending.cancel(true);
+        }
     }
 
     private Object throwMappedNetworkException(Throwable e, String method, String url) {
@@ -3444,6 +3458,9 @@ public class BaseExchange implements SharedExchangeSurface {
         if (cause instanceof java.net.http.HttpTimeoutException) {
             String errorMessage = this.id + " " + method + " " + url + " " + cause.getMessage();
             return new RequestTimeout(errorMessage);
+        }
+        if (cause instanceof java.util.concurrent.TimeoutException) {
+            return new RequestTimeout(this.id + " " + method + " " + url + " request timed out");
         }
         if (cause instanceof java.net.ConnectException
                 || cause instanceof java.net.UnknownHostException
