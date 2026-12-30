@@ -48,6 +48,8 @@ try {
   ] });
   await engine.rpc.phonePair({});
   console.log('relay:', engine.remote.view().reachable ? 'reachable' : 'not reachable');
+  // A slow emulator's own home screen may stop answering, and its dialog would cover the app. A crash of ours still fails the test.
+  if (adb('shell', 'getprop', 'ro.kernel.qemu').trim() === '1') adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1');
   try { adb('uninstall', id); } catch { /* it was not there */ }
   adb('install', apk);
   launch();
