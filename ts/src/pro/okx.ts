@@ -163,7 +163,16 @@ export default class okx extends okxRest {
             'op': 'subscribe',
             'args': args,
         };
-        return await this.watchMultiple (url, messageHashes, request, messageHashes);
+        return await this.watchTopics (url, messageHashes, request);
+    }
+
+    async watchTopics (url: string, messageHashes: string[], request: Dict): Promise<any> {
+        // okx repeats the id of a refused request in the error, handleErrorMessage () finds the subscription by it
+        const requestId = this.requestId ().toString ();
+        const subscription: Dict = {
+            'id': requestId,
+        };
+        return await this.watchMultiple (url, messageHashes, this.extend ({ 'id': requestId }, request), messageHashes, subscription);
     }
 
     async subscribe (access: string, messageHash: string, channel: string, symbol: Str, params: Dict = {}): Promise<unknown> {
@@ -186,7 +195,7 @@ export default class okx extends okxRest {
                 this.deepExtend (firstArgument, params),
             ],
         };
-        return await this.watch (url, messageHashResolved, request, messageHashResolved);
+        return await this.watchTopics (url, [ messageHashResolved ], request);
     }
 
     /**
@@ -250,7 +259,7 @@ export default class okx extends okxRest {
             await this.authenticate ({ 'access': access });
         }
         const url = this.getUrl (channel, access);
-        const trades: ArrayCache = await this.watchMultiple (url, messageHashes, request, messageHashes);
+        const trades: ArrayCache = await this.watchTopics (url, messageHashes, request);
         const first = this.safeDict (trades, 0);
         const tradeSymbol = this.safeString (first, 'symbol');
         let limitResolved: Int = limit;
@@ -418,7 +427,7 @@ export default class okx extends okxRest {
             'args': topics,
         };
         const url = this.getUrl (channel, 'public');
-        const fundingRate: FundingRate = await this.watchMultiple (url, messageHashes, request, messageHashes);
+        const fundingRate: FundingRate = await this.watchTopics (url, messageHashes, request);
         if (this.newUpdates) {
             const fundingSymbol = this.safeString (fundingRate, 'symbol');
             const result: Dict = {};
@@ -732,7 +741,7 @@ export default class okx extends okxRest {
             'op': 'subscribe',
             'args': args,
         };
-        const newTickers = await this.watchMultiple (url, messageHashes, request, messageHashes);
+        const newTickers = await this.watchTopics (url, messageHashes, request);
         if (this.newUpdates) {
             const tickers: Dict = {};
             const newTickersSymbol = this.safeString (newTickers, 'symbol');
@@ -881,7 +890,7 @@ export default class okx extends okxRest {
             ],
         };
         const url = this.getUrl (channel, 'public');
-        const newLiquidations: Liquidation[] = await this.watchMultiple (url, messageHashes, request, messageHashes);
+        const newLiquidations: Liquidation[] = await this.watchTopics (url, messageHashes, request);
         if (this.newUpdates) {
             return newLiquidations;
         }
@@ -974,7 +983,7 @@ export default class okx extends okxRest {
             ],
         };
         const url = this.getUrl (channel, 'private');
-        const newLiquidations: Liquidation[] = await this.watchMultiple (url, messageHashes, this.deepExtend (request, paramsOmitted), messageHashes);
+        const newLiquidations: Liquidation[] = await this.watchTopics (url, messageHashes, this.deepExtend (request, paramsOmitted));
         if (this.newUpdates) {
             return newLiquidations;
         }
@@ -1203,7 +1212,7 @@ export default class okx extends okxRest {
             'args': topics,
         };
         const url = this.getUrl ('candle', 'public');
-        const [ symbol, timeframe, candles ] = await this.watchMultiple (url, messageHashes, request, messageHashes);
+        const [ symbol, timeframe, candles ] = await this.watchTopics (url, messageHashes, request);
         let limitResolved: Int = limit;
         if (this.newUpdates) {
             limitResolved = candles.getLimit (symbol, limit);
@@ -1398,7 +1407,7 @@ export default class okx extends okxRest {
             };
             await this.watchMultiple (url, resyncHashes, unsubscribeRequest, resyncHashes);
         }
-        const orderbook: WsOrderBook = await this.watchMultiple (url, messageHashes, request, messageHashes);
+        const orderbook: WsOrderBook = await this.watchTopics (url, messageHashes, request);
         return orderbook.limit ();
     }
 
@@ -2693,7 +2702,26 @@ export default class okx extends okxRest {
                 }
             }
             if (id !== undefined) {
-                client.reject (e, id);
+                // a refused subscription is forgotten, so that the next call sends it again
+                let foundSubscription = false;
+                const subscriptionsByHash: Dict = client.subscriptions;
+                const keys = Object.keys (subscriptionsByHash);
+                for (let i = 0; i < keys.length; i++) {
+                    const messageHash = keys[i];
+                    if (!(messageHash in client.subscriptions)) {
+                        continue;
+                    }
+                    const subscription = this.safeDict (client.subscriptions, messageHash);
+                    const subscriptionId = this.safeString (subscription, 'id');
+                    if (subscriptionId === id) {
+                        foundSubscription = true;
+                        delete client.subscriptions[messageHash];
+                        client.reject (e, messageHash);
+                    }
+                }
+                if (!foundSubscription) {
+                    client.reject (e, id);
+                }
                 return false;
             }
             client.reject (e);

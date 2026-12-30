@@ -48,8 +48,12 @@
                         ]
                     }
                 ],
+                "sentSkipKeys": [
+                    "id"
+                ],
                 "sentMessages": [
                     {
+                        "id": "1",
                         "op": "subscribe",
                         "args": [
                             {
@@ -246,8 +250,12 @@
                         ]
                     }
                 ],
+                "sentSkipKeys": [
+                    "id"
+                ],
                 "sentMessages": [
                     {
+                        "id": "1",
                         "op": "subscribe",
                         "args": [
                             {
@@ -351,8 +359,12 @@
                         ]
                     }
                 ],
+                "sentSkipKeys": [
+                    "id"
+                ],
                 "sentMessages": [
                     {
+                        "id": "1",
                         "op": "subscribe",
                         "args": [
                             {
@@ -496,8 +508,12 @@
                         ]
                     }
                 ],
+                "sentSkipKeys": [
+                    "id"
+                ],
                 "sentMessages": [
                     {
+                        "id": "1",
                         "op": "subscribe",
                         "args": [
                             {
@@ -670,8 +686,12 @@
                         ]
                     }
                 ],
+                "sentSkipKeys": [
+                    "id"
+                ],
                 "sentMessages": [
                     {
+                        "id": "1",
                         "op": "subscribe",
                         "args": [
                             {
@@ -834,8 +854,12 @@
                         ]
                     }
                 ],
+                "sentSkipKeys": [
+                    "id"
+                ],
                 "sentMessages": [
                     {
+                        "id": "1",
                         "op": "subscribe",
                         "args": [
                             {
@@ -987,8 +1011,12 @@
                         ]
                     }
                 ],
+                "sentSkipKeys": [
+                    "id"
+                ],
                 "sentMessages": [
                     {
+                        "id": "1",
                         "op": "subscribe",
                         "args": [
                             {
@@ -1076,8 +1104,12 @@
                         ]
                     }
                 ],
+                "sentSkipKeys": [
+                    "id"
+                ],
                 "sentMessages": [
                     {
+                        "id": "1",
                         "op": "subscribe",
                         "args": [
                             {
@@ -1147,8 +1179,12 @@
                         ]
                     }
                 ],
+                "sentSkipKeys": [
+                    "id"
+                ],
                 "sentMessages": [
                     {
+                        "id": "1",
                         "op": "subscribe",
                         "args": [
                             {
@@ -1227,8 +1263,12 @@
                         ]
                     }
                 ],
+                "sentSkipKeys": [
+                    "id"
+                ],
                 "sentMessages": [
                     {
+                        "id": "1",
                         "op": "subscribe",
                         "args": [
                             {
@@ -1357,8 +1397,12 @@
                         ]
                     }
                 ],
+                "sentSkipKeys": [
+                    "id"
+                ],
                 "sentMessages": [
                     {
+                        "id": "1",
                         "op": "subscribe",
                         "args": [
                             {
@@ -1536,8 +1580,12 @@
                         ]
                     }
                 ],
+                "sentSkipKeys": [
+                    "id"
+                ],
                 "sentMessages": [
                     {
+                        "id": "1",
                         "op": "subscribe",
                         "args": [
                             {
@@ -1698,8 +1746,12 @@
                         ]
                     }
                 ],
+                "sentSkipKeys": [
+                    "id"
+                ],
                 "sentMessages": [
                     {
+                        "id": "1",
                         "op": "subscribe",
                         "args": [
                             {
@@ -1887,8 +1939,12 @@
                         ]
                     }
                 ],
+                "sentSkipKeys": [
+                    "id"
+                ],
                 "sentMessages": [
                     {
+                        "id": "1",
                         "op": "subscribe",
                         "args": [
                             {
@@ -2124,8 +2180,12 @@
                         ]
                     }
                 ],
+                "sentSkipKeys": [
+                    "id"
+                ],
                 "sentMessages": [
                     {
+                        "id": "1",
                         "op": "subscribe",
                         "args": [
                             {
@@ -2430,8 +2490,12 @@
                         ]
                     }
                 ],
+                "sentSkipKeys": [
+                    "id"
+                ],
                 "sentMessages": [
                     {
+                        "id": "1",
                         "op": "subscribe",
                         "args": [
                             {
@@ -2674,8 +2738,12 @@
                         ]
                     }
                 ],
+                "sentSkipKeys": [
+                    "id"
+                ],
                 "sentMessages": [
                     {
+                        "id": "1",
                         "op": "subscribe",
                         "args": [
                             {
@@ -2864,8 +2932,12 @@
                         ]
                     }
                 ],
+                "sentSkipKeys": [
+                    "id"
+                ],
                 "sentMessages": [
                     {
+                        "id": "1",
                         "op": "subscribe",
                         "args": [
                             {
@@ -3223,6 +3295,11 @@
                         ]
                     }
                 ],
+                "sentSkipKeys": [
+                    "timestamp",
+                    "sign",
+                    "id"
+                ],
                 "sentMessages": [
                     {
                         "op": "login",
@@ -3236,6 +3313,7 @@
                         ]
                     },
                     {
+                        "id": "1",
                         "op": "subscribe",
                         "args": [
                             {
@@ -3243,10 +3321,6 @@
                             }
                         ]
                     }
-                ],
-                "sentSkipKeys": [
-                    "timestamp",
-                    "sign"
                 ],
                 "parsedResponse": {
                     "info": {
