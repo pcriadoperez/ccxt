@@ -93,7 +93,16 @@ struct ThrottleJob {
     capacity:    f64,
     delay_ms:    f64,
     cost:        f64,
+    /// Set when the exchange uses the `rollingWindow` algorithm.
+    window:      Option<RollingWindow>,
     reply:       tokio::sync::oneshot::Sender<()>,
+}
+
+/// `rateLimiterAlgorithm: 'rollingWindow'`: at most `max_weight` of cost in any `size_ms`.
+#[derive(Clone, Copy)]
+pub(crate) struct RollingWindow {
+    pub(crate) size_ms:    f64,
+    pub(crate) max_weight: f64,
 }
 
 impl Default for ThrottleHandle {
@@ -105,7 +114,24 @@ fn spawn_throttle_loop() -> tokio::sync::mpsc::UnboundedSender<ThrottleJob> {
     tokio::spawn(async move {
         let mut tokens: f64 = 0.0;
         let mut last_ms: i64 = 0;
+        // requests inside the rolling window, `(sent at, cost)`
+        let mut sent: std::collections::VecDeque<(tokio::time::Instant, f64)> = std::collections::VecDeque::new();
         while let Some(job) = rx.recv().await {
+            if let Some(window) = job.window {
+                let size = std::time::Duration::from_secs_f64(window.size_ms / 1000.0);
+                loop {
+                    let now = tokio::time::Instant::now();
+                    while sent.front().is_some_and(|(at, _)| *at + size <= now) { sent.pop_front(); }
+                    let used: f64 = sent.iter().map(|(_, cost)| cost).sum();
+                    match sent.front() {
+                        Some((at, _)) if used + job.cost > window.max_weight => tokio::time::sleep_until(*at + size).await,
+                        // an empty window admits a request that costs more than the whole window
+                        _ => { sent.push_back((now, job.cost)); break; }
+                    }
+                }
+                let _ = job.reply.send(());
+                continue;
+            }
             let n = now_ms();
             if last_ms == 0 { last_ms = n; }
             tokens = (tokens + job.refill_rate * (n - last_ms).max(0) as f64).min(job.capacity);
@@ -131,9 +157,9 @@ impl ThrottleHandle {
 
     /// Queues one request on the bucket's owner and returns once it has been
     /// served (which is what serializes concurrent callers on one instance).
-    pub(crate) async fn wait(&self, refill_rate: f64, capacity: f64, delay_ms: f64, cost: f64) {
+    pub(crate) async fn wait(&self, refill_rate: f64, capacity: f64, delay_ms: f64, cost: f64, window: Option<RollingWindow>) {
         let (reply, done) = tokio::sync::oneshot::channel::<()>();
-        let job = ThrottleJob { refill_rate, capacity, delay_ms, cost, reply };
+        let job = ThrottleJob { refill_rate, capacity, delay_ms, cost, window, reply };
         if self.sender().send(job).is_err() { return; }
         let _ = done.await;
     }
@@ -959,6 +985,17 @@ impl Exchange {
             for (k, v) in extra { merged.insert(k, v); }
             self.commonCurrencies = Value::Map(merged);
         }
+        // The base table keeps the statuses the venue does not name.
+        if let Value::Dict(extra) = get("httpExceptions") {
+            let merged = Arc::make_mut(&mut self.httpExceptions);
+            for (k, v) in extra.iter() { merged.insert(k.clone(), v.clone()); }
+        }
+        // Currencies the venue lists by hand (bybit EUR): `setMarkets` adds the loaded ones.
+        if let Value::Dict(m) = get("currencies") { self.currencies = m; }
+        assign(&mut self.twofa, get("twofa"));
+        assign(&mut self.newUpdates, get("newUpdates"));
+        assign(&mut self.rateLimiterAlgorithm, get("rateLimiterAlgorithm"));
+        assign(&mut self.rollingWindowSize, get("rollingWindowSize"));
         // A venue whose describe() ships its own markets (the hard-coded ones)
         // resolves load_markets without a network call. Guarded on markets not
         // already being loaded, so config-injected markets win.
@@ -3465,6 +3502,51 @@ mod throttle_tests {
         let start = std::time::Instant::now();
         for _ in 0..5 { ex.throttle(&[]).await; }
         assert!(start.elapsed().as_millis() < 50, "disabled throttle slept");
+    }
+
+    fn dict(entries: &[(&str, Value)]) -> Value {
+        Value::Map(entries.iter().map(|(k, v)| (k.to_string(), v.clone())).collect())
+    }
+
+    // As a venue's `init()` does: describe() with the user's config over it.
+    fn constructed(described: Value, config: Value) -> crate::exchange::BaseCore {
+        use crate::exchange_generated::ExchangeBase;
+        let mut core = crate::exchange::BaseCore::new(Exchange::new(Some(config.clone())));
+        core.initialize_properties(described);
+        core.after_construct(&[config]);
+        core
+    }
+
+    // `rateLimiterAlgorithm: 'rollingWindow'` lets a burst through, then waits for the window.
+    #[tokio::test]
+    async fn rolling_window_admits_a_burst_then_waits() {
+        let described = dict(&[("rateLimit", Value::Int(50)), ("rollingWindowSize", Value::Int(200))]);
+        let ex = constructed(described, dict(&[("rateLimiterAlgorithm", Value::from("rollingWindow"))]));
+        let start = std::time::Instant::now();
+        for _ in 0..4 { ex.throttle(&[]).await; }
+        let burst = start.elapsed().as_millis();
+        assert!(burst < 45, "4 requests fit in the window: {burst}ms");
+        ex.throttle(&[]).await;
+        let next = start.elapsed().as_millis();
+        assert!((200..400).contains(&next), "the 5th waits for the window: {next}ms");
+        // costs more than the whole window: sent alone, never stuck
+        ex.throttle(&[Value::Int(10)]).await;
+        assert!(start.elapsed().as_millis() >= 400);
+    }
+
+    // describe() and constructor settings that used to be dropped.
+    #[test]
+    fn settings_reach_the_exchange() {
+        let described = dict(&[
+            ("httpExceptions", dict(&[("403", Value::from("RateLimitExceeded"))])),
+            ("currencies", dict(&[("EUR", dict(&[("id", Value::from("EUR"))]))])),
+        ]);
+        let ex = constructed(described, dict(&[("twofa", Value::from("SECRET")), ("newUpdates", Value::Bool(false))]));
+        assert_eq!(ex.httpExceptions.get("403"), Some(&Value::from("RateLimitExceeded")));
+        assert_eq!(ex.httpExceptions.get("429"), Some(&Value::from("RateLimitExceeded")), "the base table stays");
+        assert!(ex.currencies.contains_key("EUR"));
+        assert_eq!(ex.twofa, Value::from("SECRET"));
+        assert_eq!(ex.newUpdates, Value::Bool(false));
     }
 }
 

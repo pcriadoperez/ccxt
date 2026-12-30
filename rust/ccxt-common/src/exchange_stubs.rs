@@ -3463,7 +3463,8 @@ impl Exchange {
     }
     pub fn init_throttler(&mut self) { /* stub */
     }
-    /// Leaky-bucket rate limiter, mirroring `ts/src/base/functions/throttle.ts`.
+    /// Rate limiter, mirroring `ts/src/base/functions/throttle.ts`: a leaky bucket,
+    /// or a rolling window with `rateLimiterAlgorithm: 'rollingWindow'`.
     /// `rateLimit` is milliseconds-per-token, so `refillRate = 1/rateLimit`
     /// tokens/ms; `tokens` may go negative (a request proceeds when `tokens >= 0`
     /// and then subtracts its cost), and the next request waits until the bucket
@@ -3490,7 +3491,13 @@ impl Exchange {
             .and_then(|v| v.as_f64())
             .unwrap_or_else(|| tb("cost").unwrap_or(1.0));
 
-        self.internals.throttle.wait(refill_rate, capacity, delay_ms, this_cost).await;
+        let window = match (self.tokenBucket.at("algorithm").as_str(), tb("windowSize")) {
+            (Some("rollingWindow"), Some(size_ms)) if size_ms > 0.0 && rate_limit > 0.0 => {
+                Some(crate::exchange::RollingWindow { size_ms, max_weight: size_ms / rate_limit })
+            }
+            _ => None,
+        };
+        self.internals.throttle.wait(refill_rate, capacity, delay_ms, this_cost, window).await;
         Value::Null
     }
 
