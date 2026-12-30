@@ -858,6 +858,52 @@ async fn connect_via_proxy(
     Ok(ws)
 }
 
+/// How long opening a socket may take, `connectionTimeout` in the other ports.
+const WS_CONNECTION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Open the socket, tcp connect to upgrade reply, within `limit`.
+async fn dial(
+    url: &str,
+    headers: &[(String, String)],
+    proxy: Option<&str>,
+    connector: Option<tokio_tungstenite::Connector>,
+    limit: std::time::Duration,
+) -> Result<tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>, String> {
+    let open = async {
+        match proxy {
+            Some(p) => connect_via_proxy(url, headers, p, connector).await,
+            None => tokio_tungstenite::connect_async_tls_with_config(upgrade_request(url, headers)?, None, false, connector)
+                .await
+                .map(|(ws, _resp)| ws)
+                .map_err(|e| format!("[NetworkError] ws connect {url}: {e}")),
+        }
+    };
+    match tokio::time::timeout(limit, open).await {
+        Ok(dialled) => dialled,
+        Err(_) => Err(format!("[RequestTimeout] Connection to {url} failed due to a connection timeout")),
+    }
+}
+
+/// The right to open a slot's socket. Dropping it wakes the callers waiting for
+/// this dial, so one of them can take over when it failed or was cancelled.
+struct DialClaim(Arc<ClientState>);
+
+impl Drop for DialClaim {
+    fn drop(&mut self) {
+        let handle = self.0.clone();
+        client_op(move |s| {
+            if let Some(c) = s.clients.get_mut(&handle.url) {
+                // the url may have a newer slot by now, whose claim is not ours
+                if Arc::ptr_eq(&c.handle, &handle) && c.connecting {
+                    c.connecting = false;
+                    bump(c);
+                }
+            }
+        });
+    }
+}
+
 pub async fn ensure_client(url: &str, proxy: Option<String>, decompress_binary: bool) -> Result<Arc<ClientState>, String> {
     ensure_client_with_headers(url, &[], proxy, decompress_binary).await
 }
@@ -906,34 +952,16 @@ pub async fn ensure_client_with_options(
             }
         }
     }
-    let dialled = match tls_connector(validate_server_ssl) {
-        Ok(connector) => match proxy.as_deref().filter(|p| !p.is_empty()) {
-            Some(p) => connect_via_proxy(url, headers, p, connector).await,
-            None => match upgrade_request(url, headers) {
-                Ok(req) => tokio_tungstenite::connect_async_tls_with_config(req, None, false, connector)
-                    .await
-                    .map(|(ws, _resp)| ws)
-                    .map_err(|e| format!("[NetworkError] ws connect {url}: {e}")),
-                Err(e) => Err(e),
-            },
-        },
-        Err(e) => Err(e),
-    };
-    let ws = match dialled {
-        Ok(ws) => ws,
-        Err(e) => {
-            state.with_mut(|c| c.connecting = false);
-            return Err(e);
-        }
-    };
+    // Released on every way out of this call, also when the caller drops it.
+    let _claim = DialClaim(state.clone());
+    let connector = tls_connector(validate_server_ssl)?;
+    let ws = dial(url, headers, proxy.as_deref().filter(|p| !p.is_empty()), connector, WS_CONNECTION_TIMEOUT).await?;
     let (mut write, mut read) = ws.split();
     let maybe_rx = state.with(|c| c.pending_rx.take());
     let mut rx = match maybe_rx {
         Some(rx) => rx,
         None => {
-            let e = format!("[NetworkError] ws {url} slot has no writer channel");
-            state.with_mut(|c| c.connecting = false);
-            return Err(e);
+            return Err(format!("[NetworkError] ws {url} slot has no writer channel"));
         }
     };
     state.with_mut(|c| c.last_pong_ms = now_ms());
@@ -1624,6 +1652,34 @@ mod tests {
             }
         });
         format!("ws://{addr}")
+    }
+
+    /// A server that accepts the tcp connection and never answers the upgrade.
+    async fn spawn_silent_server() -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((stream, _)) = listener.accept().await { held.push(stream); }
+        });
+        format!("ws://{addr}")
+    }
+
+    // A caller dropped while it dials (a user's tokio::time::timeout or select!)
+    // must hand the claim on, otherwise every later call for the url waits forever.
+    #[tokio::test]
+    async fn cancelled_dial_releases_the_claim() {
+        let url = spawn_silent_server().await;
+        let first = tokio::time::timeout(std::time::Duration::from_millis(200), ensure_client(&url, None, true)).await;
+        assert!(first.is_err(), "the server never answers");
+        assert!(!get_client(&url).unwrap().with(|c| c.connecting), "a cancelled dial must not keep the claim");
+    }
+
+    #[tokio::test]
+    async fn dial_gives_up_when_the_server_never_answers() {
+        let url = spawn_silent_server().await;
+        let dialled = dial(&url, &[], None, None, std::time::Duration::from_millis(100)).await;
+        assert!(dialled.err().is_some_and(|e| e.starts_with("[RequestTimeout]")));
     }
 
     // The transpiled `client.reset(error)` path (`ClientHandle::reset` →
