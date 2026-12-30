@@ -46,13 +46,13 @@ The AI works the same chart. With every message it gets your drawings with their
 
 ## Your phone
 
-**The iPhone app** (`ios/`) shows the same desks, chat, orders and approvals as the computer, live in both directions. What you type on one appears on the other while the AI answers. In Settings, Phone, choose Connect a phone, and scan the code with the app. There is no account and no server of ours, and the computer has to be on with the app running.
+**The phone app**, for iPhone (`ios/`) and Android (`android/`), shows the same desks, chat, orders and approvals as the computer, live in both directions. What you type on one appears on the other while the AI answers. In Settings, Phone, choose Connect a phone, and scan the code with the app. There is no account and no server of ours, and the computer has to be on with the app running.
 
 - **The line** is [iroh](https://www.iroh.computer), a QUIC connection between the two devices, encrypted end to end. It is direct on the same Wi-Fi and mostly also from outside. Where a network does not allow that, a relay passes on data it cannot read. The relays and the lookup that lets the phone find the computer are the free public ones of iroh's makers, who see the addresses and the amount of data. They call these fit for development and testing, so a release needs its own or paid ones.
-- **Pairing.** The code works once, for five minutes, and five wrong tries end it. After that the computer accepts only the phone's own key, which stays in the iPhone's Keychain. The computer announces each new phone and lists them all, and Remove cuts one off at once. A phone unused for 30 days has to pair again.
-- **What a phone may do** is a list in `src/engine/remote.ts`. Keys, account limits, AI providers, connectors and other phones can only be changed on the computer, and the phone never receives keys. The app asks for Face ID when it opens, and again before an order, an approval, resuming or starting a strategy when a real-money account is connected. Halting never asks for it, only for a second tap.
+- **Pairing.** The code works once, for five minutes, and five wrong tries end it. After that the computer accepts only the phone's own key, which stays in the iPhone's Keychain or under a key in Android's Keystore. The computer announces each new phone and lists them all, and Remove cuts one off at once. A phone unused for 30 days has to pair again.
+- **What a phone may do** is a list in `src/engine/remote.ts`. Keys, account limits, AI providers, connectors and other phones can only be changed on the computer, and the phone never receives keys. The app asks for Face ID, a fingerprint or the passcode when it opens, and again before an order, an approval, resuming or starting a strategy when a real-money account is connected. Halting never asks for it, only for a second tap.
 - **When the line drops**, the phone says so and connects again by itself. An order that was under way is never sent twice.
-- To build it: `npm run ios` on a Mac with Xcode 16 or later, choose your team under Signing, and run it on your iPhone (iOS 17.5 or later).
+- To build it: `npm run ios` on a Mac with Xcode 16 or later, choose your team under Signing, and run it on your iPhone (iOS 17.5 or later). For Android 11 or later: `npm run android` with the Android SDK (platform 36), Java 21 and Gradle 8.14. The file is `android/app/build/outputs/apk/release/app-release.apk`.
 
 **Telegram.** The same page connects a Telegram bot that you create yourself. The app sends its alerts there, and asks for approvals with Approve and Decline buttons. It fetches the answers from Telegram, so nothing on your computer is open to the internet. The bot obeys one Telegram account, the one that sent the pairing code. An approval that nobody answers within 10 minutes is declined, also when the computer slept in between, and limits are checked again after you approve. The text of alerts and approvals passes through Telegram. Exchange keys do not.
 
@@ -62,7 +62,7 @@ The AI works the same chart. With every message it gets your drawings with their
 | `src/engine/agent` | AI providers, prompt, tools, conversation loop |
 | `src/main` | Windows, encrypted key storage, sealed frames for panels |
 | `src/ui` | Interface, on the computer and on the phone |
-| `src/phone`, `ios` | What stands between the interface and the engine on an iPhone: the line in TypeScript, and the app in Swift |
+| `src/phone`, `ios`, `android` | What stands between the interface and the engine on a phone: the line in TypeScript, and the apps in Swift and Kotlin |
 | `playbooks` | Instructions the AI reads when a task needs them. Your own go in the app's data folder |
 
 ## Safety
@@ -103,12 +103,13 @@ npm run test:account # small orders on a demo or testnet account; see the top of
 npm run test:update  # builds two versions and turns the first into the second
 npm run test:app     # the real app, with a scripted model (Linux server: xvfb-run -a)
 npm run test:phone   # the real app and the phone's interface next to each other, over a real encrypted line
+npm run test:android # the Android app in an emulator or on a phone, by touch, connected to a real engine
 npm run test:ios     # the iPhone app in the simulator, connected to a real engine (Mac with Xcode)
 ```
 
 ## Limits to know about
 
-- The iPhone app holds one computer at a time, and gets no alerts while it is closed. Use Telegram for those.
+- The phone app holds one computer at a time, and gets no alerts while it is closed. Use Telegram for those.
 - A computer that sleeps cannot be reached. While a phone is paired the app keeps it awake, which you can turn off, but a closed laptop lid may still put it to sleep.
 - OKX accounts from Europe are the exchange `myokx`, and trade USDC or EUR markets rather than USDT.
 - Candle backtests rebuild order books from closes, so they say little about arbitrage and market making. Use recordings for those.

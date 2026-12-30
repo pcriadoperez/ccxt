@@ -17,7 +17,7 @@ export function Phones() {
   const list = settings.remote?.phones ?? [];
   return (
     <>
-      <h4>iPhone app</h4>
+      <h4>Phone app</h4>
       <p>See this desk on your phone, talk to the AI and trade from it, at home or away. The phone connects straight to this computer over an encrypted line. Your exchange keys never leave this computer.</p>
       {list.map((p) => {
         const on = phones.online[p.id];

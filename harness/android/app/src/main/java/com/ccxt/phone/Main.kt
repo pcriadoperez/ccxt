@@ -87,6 +87,7 @@ class Main : Activity() {
             setBackgroundColor(getColor(R.color.back))
             overScrollMode = View.OVER_SCROLL_NEVER
             settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true // the theme and the desk last looked at
             settings.allowFileAccess = false
             settings.allowContentAccess = true // attachments the person picks
             settings.setGeolocationEnabled(false)

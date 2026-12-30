@@ -1,6 +1,6 @@
 import { PING_MS, PROTOCOL, SILENT_MS, readPairText, type FromPhone, type ToPhone } from '../shared/remote';
 
-/** The encrypted line to one computer. The iPhone app provides it in Swift, tests in Node. */
+/** The encrypted line to one computer. The phone apps provide it in Swift and Kotlin, tests in Node. */
 export interface Pipe {
   /** Ends when the line is open. Everything after that arrives through the two listeners. */
   connect(ticket: string): Promise<void>;
@@ -121,7 +121,7 @@ export class Link {
     try {
       await this.greet(ticket, code);
     } catch (e: any) {
-      throw new Error(e.message || 'Could not reach your computer. Check that the app is open there and that this phone is online. If you are on the same Wi-Fi, allow access to the local network when iOS asks.');
+      throw new Error(e.message || 'Could not reach your computer. Check that the app is open there and that this phone is online. If you are on the same Wi-Fi, allow access to the local network if the phone asks.');
     }
   }
 

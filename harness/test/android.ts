@@ -106,7 +106,7 @@ try {
 } catch (e) {
   failed = true;
   console.error(e);
-  try { shot('failed'); console.error(adb('logcat', '-d', '-t', '400').split('\n').filter((l) => /ccxt|chromium|AndroidRuntime|iroh|jna/i.test(l)).slice(-60).join('\n')); } catch { /* the phone is gone */ }
+  try { shot('failed'); console.error(adb('logcat', '-d', '-t', '20000').split('\n').filter((l) => /ccxt|chromium|AndroidRuntime|iroh|jna/i.test(l)).slice(-60).join('\n')); } catch { /* the phone is gone */ }
 }
 await engine.close();
 model.close();
