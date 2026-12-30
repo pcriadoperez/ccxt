@@ -24,6 +24,10 @@ const find = (text: string) => {
   try { adb('shell', 'rm', '-f', '/sdcard/ui.xml'); adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml'); } catch { return undefined; }
   let nodes: string[] = [];
   try { nodes = adb('shell', 'cat', '/sdcard/ui.xml').match(/<node [^>]*>/g) ?? []; } catch { return undefined; }
+  // A slow emulator's own home screen may stop answering, and its dialog covers the app.
+  const stuck = nodes.map((n) => n.match(/text="(.*) isn(?:'|&apos;|&#39;)t responding"/)?.[1]).find(Boolean);
+  if (stuck === 'CCXT') throw new Error('the app stopped answering');
+  if (stuck && text !== 'Wait') { const at = find('Wait'); if (at) adb('shell', 'input', 'tap', ...at); return undefined; }
   const box = nodes.filter((n) => n.includes(`"${text}"`)).pop()?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)?.slice(1).map(Number);
   return box && [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2].map((v) => String(Math.round(v)));
 };
@@ -54,8 +58,6 @@ try {
   ] });
   await engine.rpc.phonePair({});
   console.log('relay:', engine.remote.view().reachable ? 'reachable' : 'not reachable');
-  // A slow emulator's own home screen may stop answering, and its dialog would cover the app. A crash of ours still fails the test.
-  if (adb('shell', 'getprop', 'ro.kernel.qemu').trim() === '1') adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1');
   try { adb('uninstall', id); } catch { /* it was not there */ }
   adb('install', apk);
   launch();
