@@ -1010,6 +1010,8 @@ impl Exchange {
         // the field on nothing and the socket quietly went direct.
         if let Some(v) = safe_string(cfg, "wsProxy",       None) { self.wsProxy       = Value::Str(v.into()); }
         if let Some(v) = safe_string(cfg, "wssProxy",      None) { self.wssProxy      = Value::Str(v.into()); }
+        if let Some(v) = safe_string(cfg, "wsSocksProxy",  None) { self.wsSocksProxy  = Value::Str(v.into()); }
+        if let Some(v) = safe_string(cfg, "proxyUrl",      None) { self.proxyUrl      = Value::Str(v.into()); }
         if let Some(b) = cfg.at("verbose").as_bool()           { self.verbose           = Value::Bool(b); }
         if let Some(b) = cfg.at("enableRateLimit").as_bool()   { self.enableRateLimit   = Value::Bool(b); }
         if let Some(b) = cfg.at("validateServerSsl").as_bool() { self.validateServerSsl = Value::Bool(b); }
@@ -1081,7 +1083,7 @@ impl Exchange {
     }
 
     /// The cached client, rebuilt when a setting it was built with has changed.
-    fn http_client(&mut self) -> &reqwest::Client {
+    fn http_client(&mut self) -> Result<&reqwest::Client> {
         let settings = self.http_client_settings();
         if self.internals.http_client_settings != settings {
             self.internals.http_client = None;
@@ -1095,23 +1097,26 @@ impl Exchange {
                 // downloads the full uncompressed body, dominating load time.
                 .gzip(true);
             if let Some(ua) = &settings.user_agent { b = b.user_agent(ua); }
-            // Apply scheme-specific proxies. Order matters for reqwest's
-            // proxy matcher: SOCKS catches everything when set, HTTP/HTTPS
-            // only match their own scheme. The legacy `proxy` uses the
-            // catch-all form via Proxy::all(...). The `socks` feature on
-            // `reqwest` is what makes `socks5://...` URIs actually route —
-            // without it `Proxy::all` would build but the connection silently
-            // never goes through SOCKS.
-            let mut proxies: Vec<reqwest::Proxy> = Vec::new();
-            if let Some(Ok(p)) = settings.socks_proxy.as_deref().map(reqwest::Proxy::all) { proxies.push(p); }
-            if let Some(Ok(p)) = settings.https_proxy.as_deref().map(reqwest::Proxy::https) { proxies.push(p); }
-            if let Some(Ok(p)) = settings.http_proxy.as_deref().map(reqwest::Proxy::http) { proxies.push(p); }
-            // Legacy single `proxy` setter (catch-all). Only honoured if
-            // none of the scheme-specific fields fired.
-            if proxies.is_empty() {
-                if let Some(Ok(p)) = settings.proxy.as_deref().map(reqwest::Proxy::all) { proxies.push(p); }
+            // Every proxy setting applies to every request, whatever the scheme of
+            // its url: `httpProxy` names the kind of proxy, not of endpoint. The legacy
+            // `proxy` is honoured only when no other one is set. A proxy that can't be
+            // used is an error, or the request would silently go out directly.
+            let proxy = settings.socks_proxy.as_deref()
+                .or(settings.https_proxy.as_deref())
+                .or(settings.http_proxy.as_deref())
+                .or(settings.proxy.as_deref());
+            if let Some(proxy) = proxy {
+                // `socks://` resolves names on the proxy, as in socks-proxy-agent
+                let address = match proxy.strip_prefix("socks://") {
+                    Some(rest) => format!("socks5h://{rest}"),
+                    None => proxy.to_owned(),
+                };
+                let parsed = reqwest::Proxy::all(address).map_err(|_| ExchangeError::new(
+                    "InvalidProxySettings",
+                    format!("{} the proxy setting is not a valid proxy url", self.id()),
+                ))?;
+                b = b.proxy(parsed);
             }
-            for p in proxies { b = b.proxy(p); }
             if !settings.validates_ssl {
                 // with rustls this also skips the hostname check
                 b = b.danger_accept_invalid_certs(true);
@@ -1119,7 +1124,7 @@ impl Exchange {
             self.internals.http_client = Some(b.build().expect("reqwest client"));
             self.internals.http_client_settings = settings;
         }
-        self.internals.http_client.as_ref().unwrap()
+        Ok(self.internals.http_client.as_ref().unwrap())
     }
 
     fn timeout_ms(&self) -> u64 {
@@ -1726,7 +1731,11 @@ pub trait ExchangeRuntime: crate::exchange_generated::ExchangeBase {
     // pulls from the shared frame queue.)
 
     fn ws_connect(&mut self, url: &str) -> impl ::std::future::Future<Output = Arc<crate::pro::ws_client::ClientState>> + Send { async move {
-        let __ws_proxy = [&self.wsProxy, &self.ws_proxy, &self.wssProxy]
+        if [&self.wsSocksProxy, &self.ws_socks_proxy].iter().any(|v| v.as_str().is_some_and(|s| !s.is_empty())) {
+            // dialing without it would show the exchange the caller's own address
+            panic!("{}", crate::exchange_errors::create_error("NotSupported", &format!("{} wsSocksProxy is not supported in Rust, use wsProxy", self.id())));
+        }
+        let __ws_proxy = [&self.wsProxy, &self.ws_proxy, &self.wssProxy, &self.wss_proxy]
             .iter()
             .find_map(|v| v.as_str().filter(|s| !s.is_empty()).map(str::to_owned));
         // binary frames are decompressed unless the exchange opts out (mexc, paradex)
@@ -2103,14 +2112,33 @@ pub trait ExchangeRuntime: crate::exchange_generated::ExchangeBase {
                     match &self.id { Value::Str(s) => s.as_ref(), _ => "" }),
             ));
         }
-        let client = self.http_client().clone();
+        // `proxyUrl` is a prefix for the request url, as in TS `fetch`
+        let proxy_url = [&self.proxyUrl, &self.proxy_url].into_iter()
+            .find(|v| proxy_defined(v))
+            .and_then(|v| v.as_str().map(str::to_owned));
+        let mut headers = headers;
+        let request_url = match proxy_url {
+            Some(_) if used_proxies > 0 => {
+                return Err(ExchangeError::new(
+                    "InvalidProxySettings",
+                    format!("{} you have multiple conflicting proxy settings, please use only one from: proxyUrl, httpProxy, httpsProxy, socksProxy", self.id()),
+                ));
+            }
+            Some(prefix) => {
+                headers.entry("Origin".to_string()).or_insert_with(|| "*".to_string());
+                let target = self.url_encoder_for_proxy_url(Value::Str(url.to_string().into()));
+                format!("{prefix}{}", target.as_str().unwrap_or(url))
+            }
+            None => url.to_owned(),
+        };
+        let client = self.http_client()?.clone();
         let method_parsed = reqwest::Method::from_bytes(method.as_bytes())
             .map_err(|_| ExchangeError::new("BadRequest", format!("invalid HTTP method: {method}")))?;
-        let mut req = client.request(method_parsed, url);
+        let mut req = client.request(method_parsed, &request_url);
         for (k, v) in &self.internals.headers { req = req.header(k, v); }
         for (k, v) in &headers                { req = req.header(k, v); }
         if self.is_verbose() {
-            eprintln!("[ccxt] {method} {url}");
+            eprintln!("[ccxt] {method} {request_url}");
             for (k, v) in &self.internals.headers { eprintln!("[ccxt]   {k}: {v}"); }
             for (k, v) in &headers                { eprintln!("[ccxt]   {k}: {v}"); }
             if let Some(b) = &body {
@@ -3615,6 +3643,72 @@ mod http_error_tests {
         core.set_http_proxy(&proxy);
         let error = fetch_error(&mut core, serve_once("200 OK", "{}")).await;
         assert!(error.contains("AuthenticationError"), "the request must go through the proxy: {error}");
+    }
+
+    // Accepts one connection, answers 400 and returns the request it got.
+    fn record_once() -> (String, std::thread::JoinHandle<String>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0u8; 4096];
+            let n = stream.read(&mut request).unwrap();
+            let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            String::from_utf8_lossy(&request[..n]).into_owned()
+        });
+        (url, handle)
+    }
+
+    // `httpProxy` and `httpsProxy` name the kind of proxy: either one carries https and http urls.
+    #[tokio::test]
+    async fn http_and_https_proxy_carry_every_request() {
+        for (field, url, expected) in [
+            ("httpProxy", "https://exchange.invalid/time", "CONNECT exchange.invalid:443"),
+            ("httpsProxy", "https://exchange.invalid/time", "CONNECT exchange.invalid:443"),
+            ("httpProxy", "http://exchange.invalid/time", "GET http://exchange.invalid/time"),
+            ("httpsProxy", "http://exchange.invalid/time", "GET http://exchange.invalid/time"),
+        ] {
+            let mut core = BaseCore::new(Exchange::new(None));
+            let (proxy, seen) = record_once();
+            if field == "httpProxy" { core.set_http_proxy(&proxy); } else { core.set_https_proxy(&proxy); }
+            let error = fetch_error(&mut core, url.to_string()).await;
+            // unblocks the listener when the request did not reach the proxy
+            let _ = std::net::TcpStream::connect(proxy.trim_start_matches("http://").trim_end_matches('/'));
+            let request = seen.join().unwrap();
+            assert!(request.starts_with(expected), "{field} {url}: the proxy got {request:?}, {error}");
+        }
+    }
+
+    #[tokio::test]
+    async fn proxy_url_is_put_before_the_request_url() {
+        let mut core = BaseCore::new(Exchange::new(None));
+        let (prefix, seen) = record_once();
+        core.proxyUrl = Value::Str(prefix.into());
+        fetch_error(&mut core, "https://exchange.invalid/time".to_string()).await;
+        let request = seen.join().unwrap().to_lowercase();
+        assert!(request.starts_with("get /https://exchange.invalid/time "), "{request}");
+        assert!(request.contains("origin: *"), "{request}");
+        core.set_http_proxy("http://127.0.0.1:1");
+        let error = fetch_error(&mut core, "https://exchange.invalid/time".to_string()).await;
+        assert!(error.contains("InvalidProxySettings"), "{error}");
+    }
+
+    // A proxy that can't be used must fail the request, not send it directly.
+    #[tokio::test]
+    async fn an_unusable_proxy_is_an_error() {
+        let mut core = BaseCore::new(Exchange::new(None));
+        core.set_http_proxy("http://[not-a-host");
+        let error = fetch_error(&mut core, serve_once("200 OK", "{}")).await;
+        assert!(error.contains("InvalidProxySettings"), "{error}");
+        let mut core = BaseCore::new(Exchange::new(None));
+        core.set_socks_proxy("socks://127.0.0.1:1");
+        let error = fetch_error(&mut core, serve_once("200 OK", "{}")).await;
+        assert!(error.contains("NetworkError"), "{error}");
+        let mut core = BaseCore::new(Exchange::new(None));
+        core.wsSocksProxy = Value::from("socks://127.0.0.1:1");
+        let outcome = std::panic::AssertUnwindSafe(core.ws_connect("ws://127.0.0.1:1")).catch_unwind().await;
+        let error = outcome.err().and_then(|e| e.downcast_ref::<String>().cloned()).unwrap_or_default();
+        assert!(error.contains("NotSupported"), "{error}");
     }
 }
 
