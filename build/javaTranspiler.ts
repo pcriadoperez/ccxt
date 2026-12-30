@@ -505,6 +505,20 @@ function selfTest() {
     for (const content of [rest, ws, prediction, base, test]) {
         assertNoForbiddenHelpers(content, 'java', JAVA_FORBIDDEN_HELPERS, 'Demo.java');
     }
+    // a newUpdates poll reads its count and its rows under one cache lock
+    const pollSrc = `export default class demo extends demoRest {
+        async watchRows(symbol: string, limit: Int = undefined): Promise<any[]> {
+            const trades = await this.watch('url', 'hash');
+            let limitResolved = limit;
+            if (this.newUpdates) {
+                limitResolved = trades.getLimit(symbol, limit);
+            }
+            return this.filterBySinceLimit(trades, undefined, limitResolved, 'timestamp', true);
+        }
+    }`;
+    const poll = createInMemoryIRProgram(pollSrc, 'ts/src/pro/demo.ts');
+    const pollCode = printer.printModule(lowerSourceFile(poll.sourceFile, poll.checker, { strict: true }));
+    assert.match(pollCode, /trades = io\.github\.ccxt\.ws\.ArrayCache\.pollOf\(trades, symbol, limit\);\n\s+limitResolved = io\.github\.ccxt\.ws\.ArrayCache\.getLimitOf\(trades, symbol, limit\);/);
     console.log('Java Typed IR, typed core and string-type audit SELF-TEST PASSED');
 }
 

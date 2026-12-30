@@ -749,4 +749,74 @@ class ArrayCacheTest {
         assertEquals(500, cache.size(), "maxSize must hold under concurrency");
         assertEquals(500, cache.snapshot().size());
     }
+
+    // ─── newUpdates poll: count and rows under one lock (ccxt/ccxt#28385) ───
+
+    /** What the generated watch methods do with a polled local. */
+    private static List<Object> newRows(ArrayCache view) {
+        Long count = ArrayCache.getLimitOf(view, "A", null);
+        List<Object> rows = view.snapshot();
+        return rows.subList((int) Math.max(0, rows.size() - count), rows.size());
+    }
+
+    @Test
+    @DisplayName("a row appended after the poll belongs to the next poll")
+    void pollIgnoresLaterAppends() {
+        List<ArrayCache> caches = List.of(new ArrayCache(10), new ArrayCache.ArrayCacheBySymbolById(10),
+            new ArrayCache.ArrayCacheByOutcomeById(10), new ArrayCache.ArrayCacheBySymbolBySide());
+        for (ArrayCache cache : caches) {
+            Object first = item("symbol", "A", "outcome", "A", "id", "1", "side", "1");
+            Object second = item("symbol", "A", "outcome", "A", "id", "2", "side", "2");
+            cache.append(first);
+            ArrayCache view = ArrayCache.pollOf(cache, "A", null);
+            assertSame(cache.getClass(), view.getClass());
+            view.append(second); // still reaches the live cache
+            assertEquals(List.of(first), newRows(view));
+            assertEquals(List.of(second), newRows(ArrayCache.pollOf(cache, "A", null)));
+        }
+    }
+
+    @Test
+    @DisplayName("poll of candles, of a plain list and of null")
+    void pollOtherShapes() {
+        ArrayCache candles = new ArrayCache.ArrayCacheByTimestamp(10);
+        candles.append(row(1L, 1.0));
+        ArrayCache view = ArrayCache.pollOf(candles, "A", 5L);
+        candles.append(row(2L, 2.0));
+        assertEquals(1L, ArrayCache.getLimitOf(view, "A", 5L));
+        assertEquals(1, view.snapshot().size());
+        List<Object> plain = row(1L, 2L);
+        assertSame(plain, ArrayCache.pollOf(plain, "A", 5L));
+        assertNull(ArrayCache.pollOf(null, "A", 5L));
+    }
+
+    @Test
+    @DisplayName("a concurrent poller receives every row exactly once")
+    void pollDeliversEachRowOnce() throws Exception {
+        int total = 5000;
+        ArrayCache cache = new ArrayCache(total);
+        Thread writer = new Thread(() -> {
+            for (int i = 0; i < total; i++) {
+                cache.append(item("symbol", "A", "n", i));
+            }
+        });
+        writer.start();
+        int next = 0;
+        int seen = 0;
+        while (next < total) {
+            boolean finished = !writer.isAlive();
+            // a poll with nothing appended since the last one repeats its rows
+            if (cache.snapshot().size() == seen) {
+                assertFalse(finished, "rows were lost, " + next + " delivered");
+                continue;
+            }
+            ArrayCache view = ArrayCache.pollOf(cache, "A", null);
+            seen = view.snapshot().size();
+            for (Object delivered : newRows(view)) {
+                assertEquals(next, ((Map<?, ?>) delivered).get("n"));
+                next++;
+            }
+        }
+        writer.join();
+    }
 }

@@ -71,6 +71,11 @@ public class ArrayCache extends ArrayList<Object> {
     /** true when {@link #seenUpdatesBySymbol} tracks distinct ids/sides per symbol. */
     protected boolean nestedNewUpdatesBySymbol = false;
 
+    /** Set on a {@link #poll} view only: the live cache the view was taken from. */
+    private ArrayCache polledFrom = null;
+    /** Set on a {@link #poll} view only: the count taken together with the view's rows. */
+    private Long polledCount = null;
+
     public ArrayCache(int maxSize) {
         super();
         this.maxSize = maxSize;
@@ -195,6 +200,9 @@ public class ArrayCache extends ArrayList<Object> {
      *         when the symbol has never been seen
      */
     public synchronized Long getLimit(String symbol, Long limit) {
+        if (this.polledFrom != null) {
+            return this.polledCount;
+        }
         Integer newUpdatesValue;
         if (symbol == null) {
             newUpdatesValue = this.allNewUpdates;
@@ -209,6 +217,43 @@ public class ArrayCache extends ArrayList<Object> {
             return Math.min(newUpdatesValue.longValue(), limit);
         }
         return newUpdatesValue.longValue();
+    }
+
+    boolean isPollView() {
+        return this.polledFrom != null;
+    }
+
+    /** An empty cache of the same class, for {@link #poll}. */
+    ArrayCache emptyView() {
+        return new ArrayCache();
+    }
+
+    /**
+     * Takes the count and the rows of one newUpdates poll under one lock. Read separately, an
+     * append can slip in between: the count then no longer matches the tail of the rows, so the
+     * oldest new row is lost and the newest is delivered twice.
+     *
+     * @return a view with the rows frozen at that moment, whose {@link #getLimit} answers the
+     *         count; {@code append} on it still reaches the live cache
+     */
+    synchronized ArrayCache poll(String symbol, Long limit) {
+        ArrayCache view = this.emptyView();
+        view.polledCount = this.getLimit(symbol, limit);
+        view.polledFrom = this;
+        view.addAll(this);
+        return view;
+    }
+
+    /**
+     * {@link #poll} for a resolved ws list stream; a plain list (or null) is returned as is.
+     * The view has the class of the cache, so the caller's local keeps its declared type.
+     */
+    @SuppressWarnings("unchecked")
+    public static <T> T pollOf(T cache, Object symbol, Object limit) {
+        if (cache instanceof ArrayCache arrayCache) {
+            return (T) arrayCache.poll(java.util.Objects.toString(symbol, null), (limit instanceof Number n) ? Long.valueOf(n.longValue()) : null);
+        }
+        return cache;
     }
 
     /**
@@ -260,7 +305,17 @@ public class ArrayCache extends ArrayList<Object> {
      * Append an item to the cache, evicting the oldest entry when full,
      * and record it against the per-symbol and all-symbols update counters.
      */
-    public synchronized void append(Object item) {
+    public void append(Object item) {
+        ArrayCache live = this.polledFrom;
+        if (live != null) {
+            live.append(item);
+            return;
+        }
+        this.appendRow(item);
+    }
+
+    /** The body of {@link #append} for a live cache. */
+    synchronized void appendRow(Object item) {
         if (this.shouldEvict()) {
             this.remove(0);
         }
@@ -302,6 +357,11 @@ public class ArrayCache extends ArrayList<Object> {
         public ArrayCacheByTimestamp(int maxSize) { super(maxSize); }
         public ArrayCacheByTimestamp() { super(); }
 
+        @Override
+        ArrayCache emptyView() {
+            return new ArrayCacheByTimestamp();
+        }
+
         /**
          * OHLCV rows are lists keyed by their first element (the timestamp);
          * everything else is a map keyed by its "timestamp" entry.
@@ -319,6 +379,9 @@ public class ArrayCache extends ArrayList<Object> {
         /** Counts distinct timestamps, ignores {@code symbol} entirely (Cache.ts:134-140). */
         @Override
         public synchronized Long getLimit(String symbol, Long limit) {
+            if (this.isPollView()) {
+                return super.getLimit(symbol, limit);
+            }
             this.clearUpdates = true;
             if (limit == null) {
                 return (long) this.timestampNewUpdates;
@@ -335,7 +398,7 @@ public class ArrayCache extends ArrayList<Object> {
         }
 
         @Override
-        public synchronized void append(Object item) {
+        synchronized void appendRow(Object item) {
             String key = keyOf(timestampKeyOf(item));
             Object reference = this.hashmap.get(key);
             if (reference != null) {
@@ -384,6 +447,11 @@ public class ArrayCache extends ArrayList<Object> {
             this.nestedNewUpdatesBySymbol = true;
         }
 
+        @Override
+        ArrayCache emptyView() {
+            return new ArrayCacheBySymbolById();
+        }
+
         /** The second nesting level: id here, side in {@link ArrayCacheBySymbolBySide}. */
         String subKeyOf(Object item) {
             return keyOf(fieldOf(item, "id"));
@@ -407,7 +475,7 @@ public class ArrayCache extends ArrayList<Object> {
 
         @Override
         @SuppressWarnings("unchecked")
-        public synchronized void append(Object item) {
+        synchronized void appendRow(Object item) {
             String key = keyOf(fieldOf(item, this.keyField));
             String subKey = this.subKeyOf(item);
             Map<String, Object> byId = this.bucket(key);
@@ -491,6 +559,11 @@ public class ArrayCache extends ArrayList<Object> {
     public static class ArrayCacheByOutcomeById extends ArrayCacheBySymbolById {
         public ArrayCacheByOutcomeById(int maxSize) { super(maxSize); this.keyField = "outcome"; }
         public ArrayCacheByOutcomeById() { super(); this.keyField = "outcome"; }
+
+        @Override
+        ArrayCache emptyView() {
+            return new ArrayCacheByOutcomeById();
+        }
     }
 
     /**
@@ -505,6 +578,11 @@ public class ArrayCache extends ArrayList<Object> {
 
         public ArrayCacheBySymbolBySide(int maxSize) { super(maxSize); }
         public ArrayCacheBySymbolBySide() { super(); }
+
+        @Override
+        ArrayCache emptyView() {
+            return new ArrayCacheBySymbolBySide();
+        }
 
         @Override
         String subKeyOf(Object item) {

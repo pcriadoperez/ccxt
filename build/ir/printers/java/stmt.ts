@@ -621,6 +621,22 @@ function printClientMapReassign(
     out.push(`${ind}}`);
 }
 
+// `count = cache.getLimit(...)` in a watch method is followed by a filterBy* read of the same local.
+// Rebind the local to a view whose count and rows were taken under one lock (see ArrayCache.poll);
+// the getLimitOf that follows then reads the count of that view.
+function printCachePoll(
+    ctx: JavaPrintContext, expr: IRExpr | undefined, ind: string, out: string[],
+    printBody: (stmts: IRStmt[], lvl: number) => string[],
+): boolean {
+    if (!(ctx.isWs || ctx.isPrediction) || expr?.kind !== 'methodCall' || expr.method !== 'getLimit') return false;
+    if (expr.receiver.kind !== 'varRef' || !ctx.lookupVar(expr.receiver.name)) return false;
+    ctx.pushPreludeFrame();
+    const [cache, symbol, limit] = [expr.receiver, expr.args[0], expr.args[1]].map((e) => (e ? printExpr(ctx, e, printBody) : 'null'));
+    flushPrelude(ctx.popPreludeFrame(), ind, out);
+    out.push(`${ind}${cache} = io.github.ccxt.ws.ArrayCache.pollOf(${cache}, ${symbol}, ${limit});`);
+    return true;
+}
+
 export function printStmt(ctx: JavaPrintContext, s: IRStmt, level: number): string[] {
     const ind = ctx.ind(level);
     const out: string[] = [];
@@ -632,6 +648,7 @@ export function printStmt(ctx: JavaPrintContext, s: IRStmt, level: number): stri
         return out;
 
     case 'varDecl': {
+        printCachePoll(ctx, s.init, ind, out, printBody);
         const jType = ctx.baseLocal?.(s.name, s.init) ?? resolveVarDeclJavaType(ctx, s.varType, s.rawTypeName, s.init, s.name, s.isConst);
         // Direct population for `Map<String, Object> x = { ... };` avoids a redundant temp map.
         if (
@@ -783,6 +800,7 @@ export function printStmt(ctx: JavaPrintContext, s: IRStmt, level: number): stri
             const existing = ctx.lookupVar(s.target.name);
             if (existing) existing.clientMapAlias = undefined;
         }
+        printCachePoll(ctx, s.value, ind, out, printBody);
         ctx.pushPreludeFrame();
         const stmtStr = printAssign(ctx, s.target, s.value, printBody);
         flushPrelude(ctx.popPreludeFrame(), ind, out);
@@ -799,6 +817,7 @@ export function printStmt(ctx: JavaPrintContext, s: IRStmt, level: number): stri
     }
 
     case 'exprStmt': {
+        if (printCachePoll(ctx, s.expr, ind, out, printBody)) return out;
         if (s.expr.kind === 'dynamicCall') {
             printDynamicCallSwitch(ctx, s.expr, ind, out, printBody);
             return out;
