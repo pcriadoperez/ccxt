@@ -146,14 +146,19 @@ await step('the list of desks, settings and halting', async () => {
   await shot('7-settings');
   await phone.locator('.settings nav').getByRole('button', { name: 'Close' }).click();
   await phone.getByRole('button', { name: 'Halt trading' }).click();
+  await shot('8-halt-asked');
+  assert.equal((await call('snapshot') as any).settings.halted, undefined, 'one touch does not halt');
+  await phone.getByRole('button', { name: 'Tap again to halt' }).click();
   await desktop.getByRole('button', { name: /Trading is halted/ }).waitFor();
+  await phone.getByRole('button', { name: /Trading is halted/ }).waitFor();
+  await shot('9-halted');
   await desktop.getByRole('button', { name: /Trading is halted/ }).click();
   await phone.getByRole('button', { name: 'Halt trading' }).waitFor();
 });
 await step('a removed phone goes back to the start', async () => {
   await call('phoneRemove', { id: pipe.id });
   await phone.getByText('not connected to that computer any more').waitFor();
-  await shot('8-removed');
+  await shot('10-removed');
 });
 if (problems.length) { console.log('Problems:\n' + problems.join('\n')); process.exitCode = 1; }
 await browser.close();
