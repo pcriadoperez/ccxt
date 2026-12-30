@@ -978,7 +978,7 @@ export default class okx extends okxRest {
         if (this.newUpdates) {
             return newLiquidations;
         }
-        return this.filterBySymbolsSinceLimit (this.liquidations, symbolsNormalized, since, limit, true);
+        return this.filterBySymbolsSinceLimit (this.myLiquidations, symbolsNormalized, since, limit, true);
     }
 
     handleMyLiquidation (client: Client, message: Dict): void {
@@ -1007,7 +1007,7 @@ export default class okx extends okxRest {
         //                "ccy": "BTC",
         //                "posCcy": "",
         //                "avgPx": "3320",
-        //                "uTIme": "1597026383085"
+        //                "uTime": "1597026383085"
         //            }],
         //            "trades": [{
         //                "instId": "BTC-USD-191018",
@@ -1021,15 +1021,15 @@ export default class okx extends okxRest {
             const rawLiquidation = rawLiquidations[i];
             const eventType = this.safeString (rawLiquidation, 'eventType');
             if (eventType !== 'liquidation') {
-                return;
+                continue;
             }
             const liquidation = this.parseWsMyLiquidation (rawLiquidation);
             const symbol = this.safeString (liquidation, 'symbol', '');
-            if (this.liquidations === undefined) {
-                const limit = this.safeInteger (this.options, 'liquidationsLimit', 1000);
-                this.liquidations = new ArrayCache (limit);
+            if (this.myLiquidations === undefined) {
+                const limit = this.safeInteger (this.options, 'myLiquidationsLimit', 1000);
+                this.myLiquidations = new ArrayCache (limit);
             }
-            const cache: ArrayCache = this.liquidations;
+            const cache: ArrayCache = this.myLiquidations;
             cache.append (liquidation);
             client.resolve ([ liquidation ], 'myLiquidations');
             client.resolve ([ liquidation ], 'myLiquidations::' + symbol);
@@ -1057,7 +1057,7 @@ export default class okx extends okxRest {
         //            "ccy": "BTC",
         //            "posCcy": "",
         //            "avgPx": "3320",
-        //            "uTIme": "1597026383085"
+        //            "uTime": "1597026383085"
         //        }],
         //        "trades": [{
         //            "instId": "BTC-USD-191018",
@@ -1069,13 +1069,13 @@ export default class okx extends okxRest {
         const firstPosData = this.safeDict (posData, 0, {});
         const marketId = this.safeString (firstPosData, 'instId');
         const marketResolved: Market = this.safeMarket (marketId, market);
-        const timestamp = this.safeInteger (firstPosData, 'uTIme');
+        const timestamp = this.safeInteger (firstPosData, 'uTime');
         return this.safeLiquidation ({
             'info': liquidation,
             'symbol': this.safeSymbol (marketId, marketResolved),
             'contracts': this.safeNumber (firstPosData, 'pos'),
             'contractSize': this.safeNumber (marketResolved, 'contractSize'),
-            'price': this.safeNumber (liquidation, 'avgPx'),
+            'price': this.safeNumber (firstPosData, 'avgPx'),
             'baseValue': undefined,
             'quoteValue': undefined,
             'timestamp': timestamp,
