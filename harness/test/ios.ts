@@ -55,6 +55,7 @@ try {
   ] });
   await engine.rpc.phonePair({});
   console.log('relay:', engine.remote.view().reachable ? 'reachable' : 'not reachable');
+  simctl('uninstall', device.udid, id); // an earlier run may have left it paired
   simctl('install', device.udid, path.join(root, 'ios/build/Build/Products/Debug-iphonesimulator/CCXT.app'));
   sh('xcrun', ['simctl', 'launch', '--terminate-running-process', device.udid, id], { SIMCTL_CHILD_PAIR_CODE: engine.remote.view().pairing!.text });
   await until(() => Object.keys(engine.remote.view().online).length, 'the phone connecting');

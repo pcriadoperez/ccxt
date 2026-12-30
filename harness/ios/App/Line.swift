@@ -22,7 +22,7 @@ final class Line {
     func connect(_ ticket: String) async throws {
         close()
         let mine = turn
-        let address = try EndpointTicket.parse(str: ticket).endpointAddr()
+        let address = try EndpointTicket.fromString(str: ticket).endpointAddr()
         let endpoint = try await open()
         let connection = try await endpoint.connect(addr: address, alpn: Self.alpn)
         guard mine == turn else { return Self.hangUp(connection) }
@@ -86,9 +86,7 @@ final class Line {
             }
         } catch {
             guard mine == turn else { return }
-            Self.hangUp(connection) // does nothing when the computer already hung up
-            let why = await connection.closed()
-            guard mine == turn else { return }
+            let why = connection.closeReason() ?? "" // before close(), which would replace what the computer said
             close()
             onClosed(why.firstMatch(of: #/closed by peer: (\w+)/#).map { String($0.1) } ?? "")
         }

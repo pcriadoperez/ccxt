@@ -69,7 +69,9 @@ final class Screen: UIViewController, WKScriptMessageHandlerWithReply, WKNavigat
 
     /// Nothing is shown before the rule that blocks the whole network is in place.
     private func load() async {
-        let rule = #"[{"trigger":{"url-filter":".*"},"action":{"type":"block"}},{"trigger":{"url-filter":"^(app|panel|data|blob|about):"},"action":{"type":"ignore-previous-rules"}}]"#
+        // One exception for each scheme, because these rules know no "a|b".
+        let own = ["app", "panel", "data", "blob", "about"].map { #",{"trigger":{"url-filter":"^\#($0):"},"action":{"type":"ignore-previous-rules"}}"# }.joined()
+        let rule = #"[{"trigger":{"url-filter":".*"},"action":{"type":"block"}}\#(own)]"#
         guard let list = try? await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "offline", encodedContentRuleList: rule) else {
             return fatal("The interface could not be opened safely. Restart the app.")
         }
