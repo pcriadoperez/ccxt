@@ -29,11 +29,11 @@ export const PHONE_CALLS = new Set([
 /** Everything a phone hears about. */
 const PHONE_EVENTS = new Set(['chat', 'delta', 'desks', 'approvals', 'notice', 'equity', 'accounts', 'orders', 'strategies', 'watches', 'news', 'mcp', 'settings', 'panels', 'recordings']);
 
-/** Addresses and commands of connectors can hold keys, and the phone does not need them. */
+/** Addresses and commands of connectors and proxies can hold keys, and the phone does not need them. */
 export function forPhone(name: string, value: any): unknown {
   if (name === 'settings') {
-    const { telegram, remote, chatgpt, usage, feeds, mcp, providers, ...rest } = value;
-    return { ...rest, mcp: [], providers: providers.map(({ id, name, kind, model }: any) => ({ id, name, kind, model })) };
+    const { telegram, remote, chatgpt, usage, feeds, mcp, providers, proxies, exchangeProxy, otherProxy, ...rest } = value;
+    return { ...rest, accounts: rest.accounts.map(({ proxy, ...a }: any) => a), mcp: [], providers: providers.map(({ id, name, kind, model }: any) => ({ id, name, kind, model })) };
   }
   if (name === 'mcp') return value.map(({ url, command, args, ...m }: any) => m);
   return value;
