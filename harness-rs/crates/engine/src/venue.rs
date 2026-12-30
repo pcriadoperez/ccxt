@@ -36,7 +36,7 @@ impl<E: TypedExchange + 'static> DynExchange for Wrap<E> {
         Box::pin(TypedExchange::call::<Value>(&mut self.0, method, args))
     }
     fn watch_book<'a>(&'a mut self, symbol: &'a str) -> BoxFuture<'a, Answer<OrderBook>> {
-        Box::pin(ExchangeBase::watch_order_book(&mut self.0, symbol, None, Params::default()))
+        Box::pin(TypedExchange::call::<OrderBook>(&mut self.0, "watch_order_book", vec![Value::from(symbol)]))
     }
     fn watch_ticker<'a>(&'a mut self, symbol: &'a str) -> BoxFuture<'a, Answer<Ticker>> {
         Box::pin(ExchangeBase::watch_ticker(&mut self.0, symbol, Params::default()))
