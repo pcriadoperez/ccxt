@@ -44,6 +44,7 @@ const link = new Link({
 (window as any).phoneNative = {
   text: (text: string) => onText(text),
   closed: (why: string) => onClosed(why),
+  update: (state: string) => listeners.forEach((l) => l('update', JSON.parse(state))),
   wake: () => link.wake(),
   sleep: () => link.sleep(),
   /** Android's back gesture. False when there is nothing to close. */
@@ -77,7 +78,8 @@ window.harness = {
   },
   panel: (desk, method, args) => link.call(method, args, desk),
   vault: async () => ({ persistent: true }),
-  update: async () => ({ phase: 'off' }) as any,
+  /** Android only. An iPhone gets its updates from the App Store. */
+  update: async (action) => (start.platform === 'android' ? native({ op: 'update', action }) : { phase: 'off' }),
   openData: async () => {},
   on: (listener) => void listeners.add(listener),
   phone: {

@@ -15,6 +15,7 @@
     "ios": "node build.mjs && open ios/CCXT.xcodeproj",
     "android": "node build.mjs && gradle -p android assembleRelease",
     "test:android": "npm run android && tsx test/android.ts",
+    "test:android-update": "node build.mjs && tsx test/android-update.ts",
     "test:ios": "node build.mjs && xcodebuild -project ios/CCXT.xcodeproj -scheme CCXT -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/build -quiet build ARCHS=arm64 && tsx test/ios.ts",
     "test:phone": "node build.mjs && tsx test/phone.ts",
     "test:account": "tsx test/account.ts",

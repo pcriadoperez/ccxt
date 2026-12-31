@@ -6,7 +6,7 @@ import { HEARTBEAT } from '../engine/heartbeat';
 import type { AccountConfig, AccountEnv, Heartbeat, Limits, MemoryKind, McpServerConfig, ProviderConfig, ProxyConfig } from '../shared/types';
 import type { ModelInfo } from '../engine/agent/providers';
 import { Logo } from './logo';
-import { phone, PhoneSettings } from './phone';
+import { phone, PhoneSettings, PhoneUpdate } from './phone';
 import { Phones } from './phones';
 import { Recordings } from './recordings';
 import { ago, usd, venue } from './format';
@@ -474,6 +474,9 @@ export function UsageQuestion({ onDone }: { onDone: () => void }) {
 
 /** Restarting stops strategies, so with any running the button says so and asks once more. */
 export function RestartToUpdate({ className }: { className?: string }) {
+  return phone ? <PhoneUpdate /> : <DesktopRestart className={className} />;
+}
+function DesktopRestart({ className }: { className?: string }) {
   const running = useApp().strategies.filter((s) => s.status === 'running').length;
   const update = useUpdate();
   const [sure, setSure] = useState(false);

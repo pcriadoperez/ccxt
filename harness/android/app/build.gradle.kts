@@ -15,6 +15,10 @@ val copyUi by tasks.registering(Sync::class) {
 val release = System.getenv("RELEASE_VERSION")?.ifEmpty { null }
     ?: Regex("\"version\": \"([^\"]+)\"").find(rootDir.resolve("../package.json").readText())!!.groupValues[1]
 
+/** Where updates come from, fixed into the app. Tests build with their own file, as the desktop app's do. */
+@Suppress("UNCHECKED_CAST")
+val channel = groovy.json.JsonSlurper().parse(file(System.getenv("RELEASE_CONFIG") ?: rootDir.resolve("../release.json"))) as Map<String, Any?>
+
 android {
     namespace = "com.ccxt.phone"
     compileSdk = 36
@@ -24,6 +28,8 @@ android {
         targetSdk = 36
         versionCode = release.split(".").fold(0) { n, part -> n * 1000 + part.toInt() }
         versionName = release
+        for ((name, key) in mapOf("FEED" to "feed", "PUBLIC_KEY" to "publicKey", "CERTIFICATE" to "androidCertificate")) buildConfigField("String", name, "\"${channel[key] ?: ""}\"")
+        manifestPlaceholders["plain"] = "${channel["feed"]}".startsWith("http:") // only the test's own feed is
         // Phones, and the emulator.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }

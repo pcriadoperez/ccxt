@@ -61,6 +61,8 @@ The AI works the same chart. With every message it gets your drawings with their
 - **When the line drops**, the phone says so and connects again by itself. An order that was under way is never sent twice.
 - To build it: `npm run ios` on a Mac with Xcode 16 or later, choose your team under Signing, and run it on your iPhone (iOS 17.5 or later). For Android 11 or later: `npm run android` with the Android SDK (platform 36), Java 21 and Gradle 8.14. The file is `android/app/build/outputs/apk/release/app-release.apk`.
 
+- **Updates.** The Android app looks for a new version on GitHub, in the same signed list as the desktop app, when it starts and every six hours. It downloads one only when you tap Update, checks its fingerprint, and Android asks before installing. Copies signed with a test key do not look. An iPhone gets updates from the App Store or TestFlight.
+
 **Telegram.** The same page connects a Telegram bot that you create yourself. The app sends its alerts there, and asks for approvals with Approve and Decline buttons. It fetches the answers from Telegram, so nothing on your computer is open to the internet. The bot obeys one Telegram account, the one that sent the pairing code. An approval that nobody answers within 10 minutes is declined, also when the computer slept in between, and limits are checked again after you approve. The text of alerts and approvals passes through Telegram. Exchange keys do not.
 
 | Folder | Holds |

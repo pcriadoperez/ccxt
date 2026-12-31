@@ -48,6 +48,7 @@ class Main : Activity() {
     private val scope = MainScope()
     private val computer by lazy { Saved(this, "computer") }
     private val line by lazy { Line(scope, Saved(this, "key"), { tell("text", it) }, { why -> scope.launch { tell("closed", why) } }) }
+    private val updates by lazy { Updates(this, scope, { intent, done -> open(intent) { _, _ -> done() } }, { state -> scope.launch { tell("update", state) } }) }
     private lateinit var room: FrameLayout
     private lateinit var web: WebView
     private lateinit var cover: FrameLayout
@@ -173,6 +174,10 @@ class Main : Activity() {
             "panels" -> panels = ask.getJSONObject("panels").let { all -> all.keys().asSequence().associateWith(all::getString) }
             "save" -> computer.write(if (ask.isNull("computer")) null else ask.getString("computer").toByteArray())
             "scan" -> return scan()
+            "update" -> {
+                when (ask.optString("action")) { "check" -> updates.check(true); "restart" -> updates.install(); else -> updates.check() }
+                return updates.state
+            }
             "confirm" -> {
                 if (!getSystemService(KeyguardManager::class.java).isDeviceSecure) throw Problem("Set a screen lock on this phone first. Real money needs it.")
                 return prove(ask.getString("reason"))
@@ -299,6 +304,7 @@ class Main : Activity() {
         asleepSince = 0
         if (away > 60_000 || locked) lock() else cover.visibility = View.GONE
         scope.launch { tell("wake") }
+        updates.check()
     }
     override fun onResume() {
         super.onResume()
@@ -306,6 +312,7 @@ class Main : Activity() {
     }
     override fun onDestroy() {
         line.close()
+        updates.close()
         scope.cancel()
         web.destroy()
         super.onDestroy()
