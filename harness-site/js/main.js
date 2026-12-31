@@ -102,27 +102,40 @@ play.onclick = () => { play.hidden = true; film.controls = true; film.play().cat
 
 // ---- downloads. Team preview: the desktop files download, the Android file is one step further, the iPhone app is not out.
 const GET = 'https://ccxt-app.pablo-18c.workers.dev/get/';
-const ua = navigator.userAgent, os = /android/i.test(ua) ? 'android' : /iphone|ipad/i.test(ua) || (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1) ? 'ios' : /windows/i.test(ua) ? 'win' : 'mac';
-$$('[data-main]').forEach((b) => { const w = { win: ['Download for Windows', 'win'], mac: ['Download for Mac', 'mac'] }[os] ?? ['Get the app', 'pick']; b.querySelector('span').textContent = w[0]; b.dataset.get = w[1]; });
+const ua = navigator.userAgent, os = /android/i.test(ua) ? 'android' : /iphone|ipad/i.test(ua) || (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1) ? 'ios' : /windows/i.test(ua) ? 'win' : /linux/i.test(ua) ? 'linux' : 'mac';
+$$('[data-main]').forEach((b) => { const w = { win: 'Windows', linux: 'Linux', mac: 'Mac' }[os]; if (!w) return; b.querySelector('span').textContent = `Download for ${w}`; b.dataset.get = os; b.querySelector('use').setAttribute('href', os === 'mac' ? '#i-apple' : `#i-${os}`); });
 const mobile = os === 'ios' || os === 'android';
 if (mobile) document.body.dataset.os = os;
 const PREVIEW = 'This is an early preview for the team. Stay on paper money or a demo account.';
 const APPS = {
-    mac: { file: 'CCXT-App-Mac.dmg', title: 'Your Mac download has started', away: 'This one is for a Mac', size: '152 MB', steps: ['Needs an Apple silicon Mac (M1 or newer).', 'Open the file and drag the app to Applications. It is still called CCXT Harness.', 'The first start is blocked, because Apple has not checked this preview. Open System Settings, Privacy &amp; Security, and choose <b>Open Anyway</b>.'] },
+    mac: { file: 'CCXT-App-Mac.dmg', title: 'Your Mac download has started', away: 'This one is for a Mac', size: '150 MB', steps: ['Needs an Apple silicon Mac (M1 or newer).', 'Open the file and drag the app to Applications. It is still called CCXT Harness.', 'The first start is blocked, because Apple has not checked this preview. Open System Settings, Privacy &amp; Security, and choose <b>Open Anyway</b>.'] },
     win: { file: 'CCXT-App-Windows.exe', title: 'Your Windows download has started', away: 'This one is for a Windows computer', size: '142 MB', steps: ['Needs 64-bit Windows.', 'Open the file. If Windows shows a warning, choose <b>More info</b>, then <b>Run anyway</b>. The preview is not signed yet.', 'The app is still called CCXT Harness.'] },
+    linux: { file: 'CCXT-App-Linux.deb', label: '.deb, 129 MB', alt: 'CCXT-App-Linux.AppImage', altLabel: 'AppImage, 155 MB', ask: true, title: 'Pick your Linux file', away: 'This one is for a Linux computer', steps: ['Needs a 64-bit Intel or AMD computer.', '<b>.deb</b> is for Ubuntu, Debian and Mint. Open it with your software installer.', '<b>AppImage</b> is for other systems. Allow it to run in the file’s properties, then open it.', 'The app is still called CCXT Harness.'] },
     ios: { title: 'The iPhone app is coming soon', text: 'It is not in the App Store yet. On the team? Ask Pablo for it.' },
     android: { file: 'CCXT-App-Android.apk', title: 'Not on Google Play yet', size: '34 MB', text: 'Wait for Pablo to publish it there, ask Pablo, or install the file yourself:', steps: ['Needs Android 11 or newer. Open this page on the phone, download the file and allow the install.', 'Install the computer app first. There, open Settings, Phone, choose <b>Connect a phone</b> and scan the code. Never share the code: whoever scans it can trade.', 'When the Play Store version comes, remove this one once and connect again.'] },
 };
+const split = $('#split'), more = $('#split-more'), list = $('#split-menu');
+const menu = (open) => { list.hidden = !open; more.setAttribute('aria-expanded', open); };
+more.onclick = () => menu(list.hidden);
+document.addEventListener('pointerdown', (e) => { if (!split.contains(e.target)) menu(false); });
+split.addEventListener('focusout', (e) => { if (e.relatedTarget && !split.contains(e.relatedTarget)) menu(false); });
+split.addEventListener('keydown', (e) => {
+    if (list.hidden) return;
+    const items = $$('#split-menu button'), at = items.indexOf(document.activeElement);
+    if (e.key === 'Escape') { menu(false); more.focus(); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items.at(e.key === 'ArrowDown' ? (at + 1) % items.length : at < 0 ? -1 : at - 1).focus(); }
+});
 const box = $('#soon');
 document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-get]'); if (!b) return;
     e.preventDefault();
-    if (b.dataset.get === 'pick') { $('#download').scrollIntoView({ behavior: still ? 'auto' : 'smooth' }); return; }
-    const a = APPS[b.dataset.get], now = a.away && !mobile;
+    menu(false);
+    const a = APPS[b.dataset.get], now = a.away && !mobile && !a.ask;
     $('#soon-t').textContent = a.away && mobile ? a.away : a.title;
     $('#soon-b').innerHTML = `${a.away && mobile ? '<p>Open this page on that computer to install it.</p>' : a.text ? `<p>${a.text}</p>` : ''}${a.steps ? `<ol>${a.steps.map((s) => `<li>${s}</li>`).join('')}</ol><p class="note">${PREVIEW}</p>` : ''}`;
     const link = $('#soon-get'); link.hidden = !a.file;
-    if (a.file) { link.href = GET + a.file; link.textContent = now ? 'Download again' : a.away ? `Download here anyway, ${a.size}` : `Download the APK, ${a.size}`; link.classList.toggle('line', !!a.away); }
+    if (a.file) { link.href = GET + a.file; link.textContent = now ? 'Download again' : a.ask ? a.label : a.away ? `Download here anyway, ${a.size}` : `Download the APK, ${a.size}`; link.classList.toggle('line', !!a.away && !a.ask); }
+    const alt = $('#soon-alt'); alt.hidden = !a.alt; if (a.alt) { alt.href = GET + a.alt; alt.textContent = a.altLabel; }
     box.showModal(); if (now) location.href = GET + a.file;
 });
 box.addEventListener('click', (e) => { if (e.target === box || e.target.closest('button')) box.close(); });
