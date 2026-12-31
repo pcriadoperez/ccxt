@@ -7,13 +7,13 @@ A static page: no build step and no dependencies. To see it, run `python3 -m htt
 - `js/venues-data.js`: exchanges and market types, taken from the `has` flags of CCXT 4.5.99.
 - `media/film.mp4`: the recording of the real app.
 
-Downloads (`APPS` in `js/main.js`) are a team preview, all built from commit 48350fde of the app: Mac and Windows download at once, Android offers the APK, iPhone says "coming soon". `worker.js` serves them from parts of 24 MB, which are not in this folder. To replace a file, split the new one into `/parts/<name>.0`, `.1` and so on, upload the parts with the site, and change its size in `worker.js`.
+Downloads (`APPS` in `js/main.js`) are a team preview, all built from commit 7671dd9b (version 0.3.0) of the app: Mac and Windows download at once, Android offers the APK, iPhone says "coming soon". `worker.js` serves them from parts of 24 MB, which are not in this folder. To replace a file, split the new one into `/parts/<name>.0`, `.1` and so on, upload the parts with the site, and change its size in `worker.js`.
 
 SHA-256:
 
-- `CCXT-App-Mac.dmg`: `8aaeb5737a06526a18c2a3ccdd40faba0fab99ca979819083c91f5cf3a6dd9a7`
-- `CCXT-App-Windows.exe`: `4af047bf5cc04f89d15320a5ca0bf3d5885be5d903431ab4120ccc42743c7595`
-- `CCXT-App-Android.apk`: `cfdd81fba7bdf60a8e3c65c5a6756998cc44b20975523ac7510e01347b41c185`
+- `CCXT-App-Mac.dmg`: `2b4065a259526113168ef0d89fb719227eb8ae97279bb64783f7ebfe5080b066`
+- `CCXT-App-Windows.exe`: `08d0fa1f0dbdd63281f212b2c2667a0284231695dd231e21f6a5c159c328bde0`
+- `CCXT-App-Android.apk`: `cde9443b9ff698b503ce4721eaf3c4564bcf093f1ef57c16ecd23773eb41beeb`
 
 Before going public: signed and notarized files, real store links, and GitHub links that lead to the app.
 

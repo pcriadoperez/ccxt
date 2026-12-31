@@ -2,9 +2,9 @@
 // - puts the installers together. A static file may hold 25 MB at most, so each one is stored in parts under /parts/.
 // - adds byte ranges to the film, because Safari does not play a video without them.
 const FILES = {
-  'CCXT-App-Mac.dmg': { size: 150313474, parts: 6, type: 'application/x-apple-diskimage' },
-  'CCXT-App-Windows.exe': { size: 142025045, parts: 6, type: 'application/vnd.microsoft.portable-executable' },
-  'CCXT-App-Android.apk': { size: 34153808, parts: 2, type: 'application/vnd.android.package-archive' },
+  'CCXT-App-Mac.dmg': { size: 151671103, parts: 7, type: 'application/x-apple-diskimage' },
+  'CCXT-App-Windows.exe': { size: 142051974, parts: 6, type: 'application/vnd.microsoft.portable-executable' },
+  'CCXT-App-Android.apk': { size: 34157904, parts: 2, type: 'application/vnd.android.package-archive' },
 };
 
 export default {
