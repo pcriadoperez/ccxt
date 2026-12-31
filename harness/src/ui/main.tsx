@@ -342,7 +342,7 @@ function App() {
       {small && menu && <button className="shade" aria-label="Close the menu" onClick={() => setMenu(false)} />}
       {small ? <SmallTop desk={desk} bar={{ ...bar, onPick: (id) => { pick(id); setView('ai'); } }} onMenu={() => setMenu(true)} /> : <Top items={topItems(layout, sidebar)} bar={bar} />}
       <LinkBanner />
-      <div ref={stage} className={`stage ${split ? `split-view show-${view}` : ''}`}>
+      <div ref={stage} data-shows={desk.id} className={`stage ${split ? `split-view show-${view}` : ''}`}>
         {!started ? <Start key={desk.id} desk={desk} onNeedProvider={setHeld} /> : (
           <>
             {split && <Workspace key={desk.id} desk={desk} />}
