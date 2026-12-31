@@ -126,6 +126,9 @@ try {
     await tap(/^Update$/);
     await until(() => version() === '0.2.0', 'the new version', 120_000);
     assert.equal(downloads, before, 'a checked download is used again');
+    // Android says the new version is there a moment before it ends the old one, and would end a copy opened in between.
+    await until(() => { try { return !adb('shell', 'pidof', id).trim(); } catch { return true; } }, 'the old version ending');
+    await wait(3000);
     const looked = asked;
     start();
     await see(/^Scan the code$/);
@@ -137,7 +140,7 @@ try {
 } catch (e) {
   failed = true;
   console.error(e);
-  try { shot('failed'); console.error(screen().map((n) => n.match(/ text="([^"]+)"/)?.[1]).filter(Boolean).join(' | ')); console.error(adb('logcat', '-d', '-t', '20000').split('\n').filter((l) => /CONSOLE|AndroidRuntime|com\.ccxt|PackageInstaller/.test(l)).slice(-60).join('\n')); } catch { /* the phone is gone */ }
+  try { shot('failed'); console.error(screen().map((n) => n.match(/ text="([^"]+)"/)?.[1]).filter(Boolean).join(' | ')); console.error(adb('logcat', '-d', '-t', '20000').split('\n').filter((l) => /CONSOLE|[EF] AndroidRuntime|com\.ccxt|PackageInstaller/.test(l)).slice(-60).join('\n')); } catch { /* the phone is gone */ }
 }
 server.close();
 process.exit(failed ? 1 : 0);
