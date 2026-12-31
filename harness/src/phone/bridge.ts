@@ -1,4 +1,4 @@
-import { PANEL_CSP, panelDocument } from '../main/panel';
+import { panelCsp, panelDocument } from '../main/panel';
 import type { AccountView, PanelSpec } from '../shared/types';
 import { Link, type LinkState, type Pipe } from './link';
 
@@ -21,7 +21,7 @@ const pipe: Pipe = {
 
 const watchMoney = (accounts: AccountView[]) => { live = accounts.some((a) => a.env === 'live'); };
 /** The rules are in the page as well as in the answer that carries it. */
-const sealed = (p: PanelSpec) => panelDocument(p).replace('<head>', `<head><meta http-equiv="Content-Security-Policy" content="${PANEL_CSP}">`);
+const sealed = (p: PanelSpec) => panelDocument(p).replace('<head>', `<head><meta http-equiv="Content-Security-Policy" content="${panelCsp({ all: false, sites: [] })}">`);
 /** Panels are served by the native side, with rules that give them no network. */
 const keepPanels = (panels: PanelSpec[]) => native({ op: 'panels', panels: Object.fromEntries(panels.map((p) => [p.id, sealed(p)])) });
 

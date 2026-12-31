@@ -18,6 +18,7 @@
     "test:android-update": "node build.mjs && tsx test/android-update.ts",
     "test:ios": "node build.mjs && xcodebuild -project ios/CCXT.xcodeproj -scheme CCXT -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/build -quiet build ARCHS=arm64 && tsx test/ios.ts",
     "test:phone": "node build.mjs && tsx test/phone.ts",
+    "test:panels": "node build.mjs && tsx test/panels.ts",
     "test:account": "tsx test/account.ts",
     "test:live": "tsx test/live.ts",
     "test:record": "tsx test/record.ts",

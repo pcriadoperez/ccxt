@@ -323,7 +323,7 @@ class Main : Activity() {
         const val APP = "https://ui.ccxt.invalid"
         const val PANEL = "https://panel.ccxt.invalid"
         const val APP_RULES = "default-src 'none'; script-src $APP; style-src $APP 'unsafe-inline'; font-src $APP; img-src $APP data: blob:; frame-src $PANEL; connect-src 'none'; base-uri 'none'; form-action 'none'"
-        /** The same rules as PANEL_CSP in src/main/panel.ts. */
+        /** The same rules as SEALED in src/main/panel.ts. */
         const val PANEL_RULES = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'"
         val TYPES = mapOf("html" to "text/html", "js" to "text/javascript", "css" to "text/css", "woff2" to "font/woff2")
     }

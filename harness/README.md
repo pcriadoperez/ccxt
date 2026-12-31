@@ -58,6 +58,7 @@ The AI works the same chart. With every message it gets your drawings with their
 - **The line** is [iroh](https://www.iroh.computer), a QUIC connection between the two devices, encrypted end to end. It is direct on the same Wi-Fi and mostly also from outside. Where a network does not allow that, a relay passes on data it cannot read. The relays and the lookup that lets the phone find the computer are the free public ones of iroh's makers, who see the addresses and the amount of data. They call these fit for development and testing, so a release needs its own or paid ones.
 - **Pairing.** The code works once, for five minutes, and five wrong tries end it. After that the computer accepts only the phone's own key, which stays in the iPhone's Keychain or under a key in Android's Keystore. The computer announces each new phone and lists them all, and Remove cuts one off at once. A phone unused for 30 days has to pair again.
 - **What a phone may do** is a list in `src/engine/remote.ts`. Keys, account limits, AI providers, connectors and other phones can only be changed on the computer, and the phone never receives keys. The app asks for Face ID, a fingerprint or the passcode when it opens, and again before an order, an approval, resuming or starting a strategy when a real-money account is connected. Halting never asks for it, only for a second tap.
+- **Custom panels** on a phone have no internet access, whatever the computer allows. A part that comes from a website shows only on the computer.
 - **When the line drops**, the phone says so and connects again by itself. An order that was under way is never sent twice.
 - To build it: `npm run ios` on a Mac with Xcode 16 or later, choose your team under Signing, and run it on your iPhone (iOS 17.5 or later). For Android 11 or later: `npm run android` with the Android SDK (platform 36), Java 21 and Gradle 8.14. The file is `android/app/build/outputs/apk/release/app-release.apk`.
 
@@ -81,7 +82,7 @@ The AI works the same chart. With every message it gets your drawings with their
 - **Halt trading** stops every strategy, cancels open orders and declines pending approvals. Stop and target orders that protect a position stay. The AI can halt. Only you can resume. Positions are left as they are.
 - **Outside text** (news, MCP results, market titles, files you attach) is marked as untrusted. Once a workspace has read any, the AI's own real-money orders there ask you, even on automatic.
 - **Strategy code** runs in QuickJS compiled to WebAssembly: no network, files or timers, with time and memory limits. Starting one on a real account shows you the code first.
-- **Panels** run in a frame with no origin and no network. Every order from a panel asks you.
+- **Panels** run in a frame of their own. Every order from a panel asks you. They have no internet access until you allow a site: when a panel needs one, such as `youtube.com` for a livestream, the app asks you, and the AI cannot add one by itself. Settings, Panels and websites has the list, and can block all sites or allow everything. An allowed site can receive what a panel shows, so allow only sites you trust. This computer and your home network are out of reach in every mode.
 - **MCP servers** started by a command run with your permissions. Add only ones you trust.
 
 ## Proxies
@@ -122,6 +123,7 @@ Apple silicon Macs and Windows (x64) update themselves. The updater also handles
 ```bash
 npm test             # offline: limits, approvals, sandbox, backtest, AI loop, MCP, Telegram
 npm run test:live    # engine against live public prices, with paper money
+npm run test:panels  # what a panel can reach on the internet, with real sites
 npm run test:record  # record live order books for 18 minutes, then backtest on them
 npm run test:account # small orders on a demo or testnet account; see the top of the file
 npm run test:update  # builds two versions and turns the first into the second
@@ -144,5 +146,6 @@ npm run test:ios     # the iPhone app in the simulator, connected to a real engi
 - On OKX spot, a buy that triggers at market is sized in money, and CCXT does not convert it. The app converts it, and refuses a trailing buy there.
 - On a Mac, a build without an Apple Developer ID counts as a new app after each update, so macOS asks for the password once. Choose Always Allow.
 - The journal uses average cost for each trader, so its split can differ from an exchange that uses first in, first out. Coins you sent in or held before have no known cost: selling them is listed as missing, not counted as profit.
+- Some sites, such as Twitch and many news pages, refuse to be shown inside another app. Allowing them does not change that.
 - When the app restarts, strategies stay stopped until you start them.
 - Two-exchange arbitrage needs money already on both exchanges. The app does not move funds.

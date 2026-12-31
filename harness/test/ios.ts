@@ -35,7 +35,8 @@ let failed = false;
 try {
   engine.rpc.saveProvider({ provider: { id: 'm', name: 'Mock', kind: 'openai', baseUrl: model.url, model: 'scripted' } });
   const desk = (engine as any).desks[0];
-  const panel = (engine as any).savePanel(undefined, 'Probe', PROBE);
+  const panel = (engine as any).savePanel({ title: 'Probe', html: PROBE, sites: ['example.com', 'iroh.computer'] });
+  engine.rpc.panelAccess({ mode: 'all' }); // on the computer only: a panel on a phone stays sealed
   Object.assign(desk, { widgets: [
     { id: 'a', kind: 'chart', props: { exchange: 'kraken', symbol: 'BTC/USD', timeframe: '15m' }, x: 0, y: 0, w: 8, h: 9 },
     { id: 'b', kind: 'panel', props: { id: panel.id }, x: 0, y: 9, w: 8, h: 6 },

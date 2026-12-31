@@ -6,7 +6,7 @@ final class Files: NSObject, WKURLSchemeHandler {
     var panels: [String: String] = [:]
 
     private static let app = "default-src 'none'; script-src app:; style-src app: 'unsafe-inline'; font-src app:; img-src app: data: blob:; frame-src panel:; connect-src 'none'; base-uri 'none'; form-action 'none'"
-    /// The same rules as PANEL_CSP in src/main/panel.ts.
+    /// The same rules as SEALED in src/main/panel.ts.
     private static let panel = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'"
     private static let types = ["html": "text/html; charset=utf-8", "js": "text/javascript", "css": "text/css", "woff2": "font/woff2"]
 

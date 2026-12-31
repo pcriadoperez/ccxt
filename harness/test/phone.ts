@@ -20,6 +20,7 @@ const model = await mockModel({
       { kind: 'portfolio', x: 8, y: 9, w: 4, h: 6 },
       { kind: 'ticket', props: { exchange: 'okx', symbol: 'BTC/USDT' }, x: 0, y: 15, w: 4, h: 9 },
       { kind: 'orders', x: 4, y: 15, w: 8, h: 6 },
+      { kind: 'panel', props: { id: 'panel-test' }, x: 0, y: 24, w: 6, h: 6 },
     ] } }] },
     { text: 'Your desk is ready. **BTC** is on the chart, with the order book, prices across two exchanges and your paper accounts.' },
   ],
@@ -27,6 +28,8 @@ const model = await mockModel({
 });
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-phone-'));
+fs.mkdirSync(path.join(data, 'desk/panels'), { recursive: true });
+fs.writeFileSync(path.join(data, 'desk/panels/panel-test.json'), JSON.stringify({ id: 'panel-test', title: 'Live stream', version: 1, sites: ['video.example'], html: '<p>Stream</p><iframe src="https://video.example/live"></iframe>' }));
 const app = await _electron.launch({ args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), ...(process.platform === 'linux' ? ['--password-store=basic'] : ['--use-mock-keychain']), '--force-device-scale-factor=2', root], cwd: root, env: { ...process.env, HARNESS_DATA: data, HARNESS_REMOTE_LOCAL: '1' } as any });
 const desktop = await app.firstWindow();
 const pipe = await nodePipe();
@@ -35,14 +38,16 @@ const phone = await (await browser.newContext({ viewport: { width: 393, height: 
 const problems: string[] = [];
 for (const [name, page] of [['desktop', desktop], ['phone', phone]] as const) {
   page.on('pageerror', (e) => problems.push(`${name}: ${e}`));
-  page.on('console', (m) => m.type() === 'error' && problems.push(`${name}: ${m.text()}`));
+  page.on('console', (m) => m.type() === 'error' && !/video\.example/.test(m.text()) && problems.push(`${name}: ${m.text()}`));
 }
 let scanned = '';
 let asked = 0;
+let panels: Record<string, string> = {};
 await phone.exposeFunction('__native', async (m: any) => {
   if (m.op === 'connect') return pipe.connect(m.ticket);
   if (m.op === 'send') return pipe.send(m.text);
   if (m.op === 'close') return pipe.close();
+  if (m.op === 'panels') return void (panels = m.panels);
   if (m.op === 'scan') return scanned;
   if (m.op === 'confirm') return ++asked > 0;
 });
@@ -50,10 +55,12 @@ pipe.onText((text) => void phone.evaluate((t) => (window as any).phoneNative.tex
 pipe.onClosed((why) => void phone.evaluate((w) => (window as any).phoneNative.closed(w), why).catch(() => {}));
 await phone.addInitScript('globalThis.__name = (f) => f'); // tsx wraps functions with it
 await phone.addInitScript(() => {
-  (window as any).phoneStart = { name: 'Test iPhone' };
+  (window as any).phoneStart = { name: 'Test iPhone', panels: 'http://panel.test/' };
   (window as any).webkit = { messageHandlers: { native: { postMessage: (m: unknown) => (window as any).__native(m) } } };
 });
 await phone.route('http://phone.test/**', (route) => route.fulfill(route.request().url().endsWith('/start.js') ? { body: '', contentType: 'text/javascript' } : { path: path.join(root, 'dist/ui', new URL(route.request().url()).pathname) }));
+
+await phone.route('http://panel.test/**', (route) => route.fulfill({ body: panels[new URL(route.request().url()).pathname.slice(1)] ?? '', contentType: 'text/html' }));
 
 const shot = async (name: string) => {
   if (!shots) return;
@@ -130,6 +137,15 @@ await step('a paper order from the phone shows on the desktop', async () => {
   await phone.locator('.ticket').getByText(/Filled at/).waitFor();
   await desktop.locator('.widget', { hasText: 'Orders' }).getByText('BTC/USDT').first().waitFor();
   assert.equal(asked, 0, 'paper money needs no Face ID');
+});
+await step('a panel with a website says where that shows, and does not ask the AI to fix it', async () => {
+  const widget = phone.locator('.widget', { has: phone.locator('iframe') });
+  await widget.scrollIntoViewIfNeeded();
+  await widget.getByText('shows only on the computer').waitFor();
+  await widget.locator('iframe').contentFrame().getByText('Stream').waitFor();
+  assert.equal(await widget.getByRole('button', { name: 'Ask the AI to fix it' }).count(), 0);
+  await desktop.locator('.widget', { has: desktop.locator('iframe') }).getByRole('button', { name: 'Ask the AI to fix it' }).waitFor();
+  await shot('4-panel');
 });
 await step('nothing on the phone is wider than its screen', async () => {
   const wide = await phone.evaluate(() => [...document.querySelectorAll('body *')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 1 && !el.closest('.rail, .scroll-x, .body, .segments, .chart-area, table, nav'); }).slice(0, 5).map((el) => `${el.tagName}.${el.className}`));
