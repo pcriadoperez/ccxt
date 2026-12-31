@@ -119,10 +119,10 @@ test('a phone sees no secrets and cannot touch keys, limits, connectors or other
   await p.link.pair(await c.code());
   const all = JSON.stringify(await p.link.call('snapshot'));
   const picture: any = await p.link.call('snapshot');
-  assert.deepEqual([picture.hooks, picture.settings.heartbeat, picture.settings.guard, picture.settings.feeds, picture.settings.panelAccess], [[], undefined, undefined, undefined, undefined]);
+  assert.deepEqual([picture.hooks, picture.settings.heartbeat, picture.settings.guard, picture.settings.feeds, picture.settings.panelAccess, picture.custom], [[], undefined, undefined, undefined, undefined, undefined]);
   for (const hidden of [secret, 'lives-in-a-private-place', 'proxy.example', 'proxy-user', 'private.example', c.secrets.remote.key, p.pipe.id]) assert.ok(!all.includes(hidden), hidden);
   const closed = Object.keys(c.engine.rpc).filter((m) => !PHONE_CALLS.has(m));
-  for (const m of ['saveAccount', 'removeAccount', 'saveProvider', 'saveMcp', 'saveTelegram', 'removeTelegram', 'phonePair', 'phoneRemove', 'saveWakes', 'saveMemory', 'decideMemory', 'saveHeartbeat', 'saveGuard', 'switchHook', 'deleteHook', 'journalRead', 'strategyStress', 'panelAccess', 'saveProxy', 'checkKey', 'listModels', 'chatgptStart', 'recordingDelete']) assert.ok(closed.includes(m), m);
+  for (const m of ['saveAccount', 'removeAccount', 'saveProvider', 'saveMcp', 'saveTelegram', 'removeTelegram', 'phonePair', 'phoneRemove', 'saveWakes', 'saveMemory', 'decideMemory', 'saveHeartbeat', 'saveGuard', 'switchHook', 'deleteHook', 'journalRead', 'strategyStress', 'panelAccess', 'saveProxy', 'checkKey', 'listModels', 'chatgptStart', 'recordingDelete', 'chooseCustom', 'saveKeys', 'share', 'readShared', 'takeShared']) assert.ok(closed.includes(m), m);
   for (const m of [...closed, 'constructor', '__proto__', 'toString']) await assert.rejects(p.link.call(m, {}), /only be changed on the computer/, m);
   for (const m of PHONE_CALLS) assert.ok(Object.hasOwn(c.engine.rpc, m), `${m} does not exist`);
   c.engine.rpc.saveWakes({ value: 5 });

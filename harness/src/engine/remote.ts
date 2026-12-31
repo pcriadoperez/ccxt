@@ -22,12 +22,12 @@ const MAX_WAITING = 60_000_000;
 export const PHONE_CALLS = new Set([
   'snapshot', 'subscribe', 'unsubscribe', 'compare', 'arbitrage', 'funding', 'feed', 'metricHistory', 'journal', 'marketSearch', 'olderCandles', 'timeframes', 'support',
   'chat', 'stopAgent', 'addDesk', 'renameDesk', 'removeDesk', 'moveWidgets', 'removeWidget', 'useProvider', 'clearLook',
-  'decide', 'order', 'cancelOrder', 'strategyStart', 'strategyStop', 'removeWatch', 'halt', 'resume',
+  'decide', 'limitsDone', 'order', 'cancelOrder', 'strategyStart', 'strategyStop', 'removeWatch', 'halt', 'resume',
   'setChart', 'chartView', 'saveDrawing', 'removeDrawing', 'clearDrawings', 'chartAlert',
 ]);
 
 /** Everything a phone hears about. */
-const PHONE_EVENTS = new Set(['chat', 'delta', 'desks', 'approvals', 'notice', 'equity', 'accounts', 'orders', 'strategies', 'watches', 'news', 'mcp', 'settings', 'panels', 'recordings']);
+const PHONE_EVENTS = new Set(['chat', 'delta', 'desks', 'approvals', 'limitsAsk', 'notice', 'equity', 'accounts', 'orders', 'strategies', 'watches', 'news', 'mcp', 'settings', 'panels', 'recordings']);
 
 /**
  * What a phone gets of a payload. Addresses and commands of connectors and proxies can hold keys, and the phone does not need them.
@@ -322,13 +322,15 @@ export class Remote {
   }
 
   private picture() {
-    const { settings, desks, accounts, strategies, watches, approvals, notices, orders, news, mcp, panels, recordings, equity, memory } = this.hooks.snapshot();
+    const { settings, desks, accounts, strategies, watches, approvals, notices, orders, news, mcp, panels, recordings, equity, memory, limitsAsk } = this.hooks.snapshot();
     // Named one by one, so that a new part does not compile until somebody decides whether phones get it.
     const picture: Snapshot & { drafts: unknown } = {
       desks, accounts, strategies, watches, approvals, notices, orders, news, panels, recordings,
       settings: forPhone('settings', settings) as Settings, mcp: forPhone('mcp', mcp) as Snapshot['mcp'], equity: equity.slice(-1500),
       telegram: { status: 'off' }, phones: { status: 'off', reachable: false, online: {} }, playbooks: [], countsUsage: false,
-      memory: { you: '', lessons: '', limits: memory.limits, unsure: [] }, hooks: [],
+      memory: { you: '', lessons: '', limits: memory.limits, unsure: [] }, hooks: [], limitsAsk,
+      // Layouts and shortcuts are made for a computer. The theme in use is one of the settings.
+      custom: undefined,
       // A phone can join while the AI is in the middle of a sentence.
       drafts: Object.fromEntries(this.drafts),
     };

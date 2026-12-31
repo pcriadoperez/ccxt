@@ -24,6 +24,10 @@ const model = await mockModel({
     ] } }] },
     { text: 'Your desk is ready. **BTC** is on the chart, with the order book, prices across two exchanges and your paper accounts.' },
   ],
+  'spend more': [
+    { calls: [{ name: 'limits_open', args: { account: 'Paper OKX', limit: 'maxOrderUsd', needed: '$90000 per order', reason: 'You asked for a larger order than this account allows.' } }] },
+    { text: 'The limits stay as they were.' },
+  ],
   'what do you see': [{ text: 'A quiet market. The spread on OKX is a fraction of a basis point.' }],
 });
 
@@ -146,6 +150,41 @@ await step('a panel with a website says where that shows, and does not ask the A
   assert.equal(await widget.getByRole('button', { name: 'Ask the AI to fix it' }).count(), 0);
   await desktop.locator('.widget', { has: desktop.locator('iframe') }).getByRole('button', { name: 'Ask the AI to fix it' }).waitFor();
   await shot('4-panel');
+});
+await step('the AI asks about limits: the phone says where they are changed, and can say no', async () => {
+  await phone.locator('.tabs').getByRole('button', { name: 'AI' }).click();
+  await phone.getByRole('textbox', { name: 'Message' }).fill('spend more');
+  await phone.getByRole('button', { name: 'Send', exact: true }).click();
+  const [there, here] = [desktop, phone].map((p) => p.getByRole('dialog', { name: 'Limits of Paper OKX' }));
+  await there.getByRole('button', { name: 'Save limits' }).waitFor();
+  await here.getByText('can only be changed on your computer').waitFor();
+  assert.equal(await here.locator('input').count(), 0);
+  await phone.waitForTimeout(800);
+  await shot('5-limits');
+  await here.getByRole('button', { name: 'Leave them as they are' }).click();
+  await there.waitFor({ state: 'detached' });
+  await phone.getByText('The limits stay as they were.').waitFor();
+  await phone.locator('.tabs').getByRole('button', { name: 'Workspace' }).click();
+});
+await step('on its side, the phone has the columns of the desktop, and room for a word about the line', async () => {
+  await phone.setViewportSize({ width: 915, height: 412 });
+  await phone.locator('.top').getByRole('button', { name: 'Settings', exact: true }).waitFor();
+  await phone.waitForTimeout(400);
+  await shot('5-wide');
+  const bottom = await phone.locator('.stage').evaluate((el) => [el.getBoundingClientRect().bottom, innerHeight]);
+  assert.ok(Math.abs(bottom[0] - bottom[1]) < 2, `the desk fills the screen: ${bottom}`);
+  const cut = await phone.locator('.workspace').evaluate((el) => [...el.querySelectorAll('.widget')].map((w) => w.getBoundingClientRect().right - el.getBoundingClientRect().right).filter((x) => x > 1));
+  assert.deepEqual(cut, [], 'the windows fit next to the chat');
+  const rows = await phone.evaluate(() => {
+    const word = Object.assign(document.createElement('div'), { className: 'link-banner', textContent: 'Connecting' });
+    document.querySelector('.top')!.after(word);
+    const [w, stage] = [word, document.querySelector('.stage')!].map((el) => el.getBoundingClientRect());
+    word.remove();
+    return { word: w.height, gap: stage.top - w.bottom, below: innerHeight - stage.bottom };
+  });
+  assert.ok(rows.word < 50 && rows.gap < 3 && rows.below < 2, JSON.stringify(rows));
+  await phone.setViewportSize({ width: 393, height: 852 });
+  await phone.getByRole('button', { name: 'Menu' }).waitFor();
 });
 await step('nothing on the phone is wider than its screen', async () => {
   const wide = await phone.evaluate(() => [...document.querySelectorAll('body *')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 1 && !el.closest('.rail, .scroll-x, .body, .segments, .chart-area, table, nav'); }).slice(0, 5).map((el) => `${el.tagName}.${el.className}`));
