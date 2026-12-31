@@ -18,3 +18,11 @@ SHA-256:
 Before going public: signed and notarized files, real store links, and GitHub links that lead to the app.
 
 Review copy: https://ccxt-app.pablo-18c.workers.dev (Cloudflare Worker `ccxt-app`, hidden from search engines by the `robots` tag and a header). `media/ai/` holds logos from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT); the marks belong to their owners.
+
+## The gallery
+
+`js/gallery.js` lists the views: the use, the sentence, what is in it, whether there is a film, and whether it needs a newer app than the one offered for download. The pictures and films are in `media/gallery/`: `<id>.webp` (1920 x 1200), `<id>-s.webp` (880 x 550) and `<id>.mp4` (1280 x 800, 8 seconds, no sound).
+
+They are the real app (version 0.4.0, commit 3575d6e) on 31 December 2026 with live OKX and KuCoin prices and paper money. The layouts, looks and windows were prepared for this page and put in place with the app's own tools; the chat replies are scripted. The film in the space view is NASA footage in the public domain, "SevenBillionDreams" at archive.org.
+
+Do not call the app a "terminal" on this site: CCXT already has something by that name.
