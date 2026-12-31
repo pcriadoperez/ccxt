@@ -34,10 +34,10 @@ const model = await mockModel({
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-phone-'));
 fs.mkdirSync(path.join(data, 'desk/panels'), { recursive: true });
 fs.writeFileSync(path.join(data, 'desk/panels/panel-test.json'), JSON.stringify({ id: 'panel-test', title: 'Live stream', version: 1, sites: ['video.example'], html: '<p>Stream</p><iframe src="https://video.example/live"></iframe>' }));
-const app = await _electron.launch({ args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), ...(process.platform === 'linux' ? ['--password-store=basic'] : ['--use-mock-keychain']), '--force-device-scale-factor=2', root], cwd: root, env: { ...process.env, HARNESS_DATA: data, HARNESS_REMOTE_LOCAL: '1' } as any });
+const app = await _electron.launch({ executablePath: process.env.APP, args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), ...(process.platform === 'linux' ? ['--password-store=basic'] : ['--use-mock-keychain']), '--force-device-scale-factor=2', ...(process.env.APP ? [] : [root])], cwd: root, env: { ...process.env, HARNESS_DATA: data, HARNESS_REMOTE_LOCAL: '1' } as any });
 const desktop = await app.firstWindow();
 const pipe = await nodePipe();
-const browser = await chromium.launch(fs.existsSync('/opt/pw-browsers/chromium') ? { executablePath: '/opt/pw-browsers/chromium' } : {});
+const browser = await chromium.launch(fs.existsSync('/opt/pw-browsers/chromium') ? { executablePath: '/opt/pw-browsers/chromium' } : { channel: 'chrome' });
 const phone = await (await browser.newContext({ viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })).newPage();
 const problems: string[] = [];
 for (const [name, page] of [['desktop', desktop], ['phone', phone]] as const) {
