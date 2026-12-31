@@ -21,8 +21,10 @@ Review copy: https://ccxt-app.pablo-18c.workers.dev (Cloudflare Worker `ccxt-app
 
 ## The gallery
 
-`js/gallery.js` lists the views: the use, the sentence, what is in it, whether there is a film, and whether it needs a newer app than the one offered for download. The pictures and films are in `media/gallery/`: `<id>.webp` (1920 x 1200), `<id>-s.webp` (880 x 550) and `<id>.mp4` (1280 x 800, 8 seconds, no sound).
+`js/gallery.js` lists the views: the use, the title, the text to paste, what is in it, whether there is a film, and whether it needs a newer app than the one offered for download. The pictures and films are in `media/gallery/`: `<id>.webp` (1920 x 1200), `<id>-s.webp` (880 x 550) and `<id>.mp4` (1280 x 800, 8 seconds, no sound).
 
 They are the real app (version 0.4.0, commit 3575d6e) on 31 December 2026 with live OKX and KuCoin prices and paper money. The layouts, looks and windows were prepared for this page and put in place with the app's own tools; the chat replies are scripted. The film in the space view is NASA footage in the public domain, "SevenBillionDreams" at archive.org.
+
+The texts to paste were tried in the real app on 31 December 2026, on paper money, each in a new workspace: all 12 came close to their picture with Claude Sonnet 5.6, GPT Luna and DeepSeek Flash in 0.4.0 (3575d6e), and the 11 without video with Claude Sonnet in 0.3.0, the version offered here. Claude Haiku 5.5 missed one or two of 12. Short sentences did not work: without colors, sizes and "fill the screen" the AI keeps the standard look and leaves empty space. Try a text again before changing it. The runner is `real.ts` in the project files, `website/gallery-source/`.
 
 Do not call the app a "terminal" on this site: CCXT already has something by that name.
