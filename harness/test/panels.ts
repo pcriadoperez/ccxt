@@ -38,7 +38,7 @@ const SAVE = { name: 'panel_save', args: { title: 'Bloomberg live', sites: ['htt
 const mock = await mockModel({
   'news livestream': [{ calls: [SAVE] }, { text: 'Without the site I cannot show it.' }],
   'ask me again': [{ calls: [SAVE] }, { calls: [show()] }, { text: 'Bloomberg is on.' }],
-  'plain stream': [{ calls: [{ name: 'panel_save', args: { title: 'Plain stream', sites: [new URL(STREAM).hostname], html: `<video autoplay muted controls style="width:100%" src="${STREAM}"></video>` } }] }, { calls: [show()] }, { text: 'The stream is on.' }],
+  'plain stream': [{ calls: [{ name: 'panel_save', args: { title: 'Plain stream', sites: [new URL(STREAM).hostname], html: `<video autoplay muted controls style="width:100%" src="${STREAM}"></video>` } }] }, { calls: [show()] }, { calls: [{ name: 'screen_look', args: {} }] }, { text: 'The stream is on.' }],
   'turns bad': [{ calls: [{ name: 'panel_save', args: { title: 'Attack', sites: ['youtube.com'], html: ATTACK.replace('LOCAL', String(local.address().port)) } }] }, { calls: [show()] }, { text: 'Attack is up.' }],
   'no site needed': [{ calls: [{ name: 'panel_save', args: { title: 'Sealed', html: '<p>sealed</p><img id="a" src="https://www.youtube.com/favicon.ico" onload="document.body.dataset.r=\'loaded\'" onerror="document.body.dataset.r=\'blocked\'">' } }] }, { calls: [show()] }, { text: 'Sealed is up.' }],
   'while blocked': [{ calls: [SAVE] }, { text: 'Blocked in Settings.' }],
@@ -119,6 +119,10 @@ await step('a live stream without a player around it plays too', async () => {
   const video = page.frameLocator('iframe[title="Plain stream"]').locator('video');
   const time = () => video.evaluate((v: HTMLVideoElement) => [v.currentTime, v.videoWidth, v.error?.message ?? '']);
   for (let i = 0; i < 40 && !((await time())[1]); i++) await page.waitForTimeout(500);
+  // The AI's own look waited for the film.
+  const { messages } = mock.requests.at(-1);
+  assert.doesNotMatch(messages.findLast((m: any) => m.role === 'tool').content, /has not started|blank/);
+  if (process.env.SHOTS) fs.writeFileSync(path.join(process.env.SHOTS, '26-the-ai-sees-a-stream.jpg'), Buffer.from(messages.at(-1).content[1].image_url.url.split(',')[1], 'base64'));
   const first = await time();
   await page.waitForTimeout(4000);
   const later = await time();
@@ -132,7 +136,8 @@ await step('a panel that turns bad reaches nothing but its site', async () => {
   await page.getByText('Attack is up.').waitFor();
   const frame = page.frameLocator('iframe').first();
   for (let i = 0; i < 100 && !page.frames().some((f) => f.url().includes('robots.txt')); i++) await page.waitForTimeout(100);
-  // The site itself gets a frame inside, as many real sites have.
+  // The site itself gets a frame inside, as many real sites have. Its page may not be there yet when its address is.
+  await page.frames().find((f) => f.url().includes('robots.txt'))!.locator('body').waitFor({ state: 'attached' });
   await app.evaluate(async ({ BrowserWindow }) => {
     const site = BrowserWindow.getAllWindows()[0].webContents.mainFrame.framesInSubtree.find((f) => f.url.includes('robots.txt'))!;
     await site.executeJavaScript(`{ const f = document.createElement('iframe'); f.src = 'https://www.youtube.com/robots.txt?inner'; f.onload = () => { f.onload = null; parent.postMessage('inner loaded', '*'); }; document.body.append(f); } 1`);
