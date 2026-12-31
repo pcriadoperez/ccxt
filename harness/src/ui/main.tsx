@@ -9,6 +9,7 @@ import 'react-grid-layout/css/styles.css';
 import './styles.css';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { rowsIn } from '../shared/screen';
 import { GridLayout, useContainerWidth } from 'react-grid-layout';
 import type { Desk, Notice } from '../shared/types';
 import { Icon } from './chartwidget';
@@ -189,9 +190,9 @@ function Grid({ desk, onExpand }: { desk: Desk; onExpand: (id: string) => void }
     if (moved) void call('moveWidgets', { deskId: desk.id, widgets: next.map((n) => ({ id: n.i, x: n.x, y: n.y, w: n.w, h: n.h })) });
   };
   return (
-    <main className="workspace" ref={containerRef as any}>
+    <main className="workspace" data-desk={desk.id} ref={containerRef as any}>
       {mounted && <GridLayout width={width} layout={layout} gridConfig={{ cols: 12, rowHeight: 40, margin: [1, 1], containerPadding: [0, 0] }} dragConfig={{ enabled: true, handle: '.grip' }} onDragStop={save} onResizeStop={save}>
-        {desk.widgets.map((w) => <div key={w.id} className="widget"><Widget widget={w} deskId={desk.id} onExpand={() => onExpand(w.id)} /></div>)}
+        {desk.widgets.map((w) => <div key={w.id} className="widget" data-widget={w.id}><Widget widget={w} deskId={desk.id} onExpand={() => onExpand(w.id)} /></div>)}
       </GridLayout>}
     </main>
   );
@@ -201,7 +202,7 @@ function Workspace({ desk }: { desk: Desk }) {
   const [full, setFull] = useState<string>();
   const alone = desk.widgets.find((w) => w.id === full);
   const small = useNarrow();
-  if (alone) return <main className="workspace"><div className="widget fill expanded"><Widget widget={alone} deskId={desk.id} expanded onExpand={() => setFull(undefined)} /></div></main>;
+  if (alone) return <main className="workspace" data-desk={desk.id}><div className="widget fill expanded" data-widget={alone.id}><Widget widget={alone} deskId={desk.id} expanded onExpand={() => setFull(undefined)} /></div></main>;
   // The same windows in the same reading order, one below the other. Where they stand on the desktop is left alone.
   if (small) return (
     <main className="workspace stacked">
@@ -255,6 +256,23 @@ function useShortcuts(act: (action: Action) => void) {
     window.addEventListener('keydown', down);
     return () => window.removeEventListener('keydown', down);
   }, [keys]);
+}
+
+/** Tells the AI how many rows of windows fit, also before the first window is there. The chat takes its part when it is below them. */
+function useRows(chat: number) {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!el || phone) return; // the AI builds for the computer's screen
+    let told = 0;
+    const tell = () => {
+      const rows = rowsIn(el.clientHeight - Math.min(chat, el.clientHeight * 0.6));
+      if (rows !== told) void call('screen', { rows: (told = rows) }).catch(() => {});
+    };
+    const watch = new ResizeObserver(tell);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [el, chat]);
+  return setEl;
 }
 
 function App() {
@@ -312,6 +330,8 @@ function App() {
     } as Record<string, () => void>)[action]?.();
   });
 
+  const stage = useRows(layout.chat.side === 'bottom' && chat ? layout.chat.size : 0);
+
   if (!state || !desk) return <Starting />;
   const started = desk.chat.length > 0 || desk.widgets.length > 0;
   const split = desk.widgets.length > 0;
@@ -322,7 +342,7 @@ function App() {
       {small && menu && <button className="shade" aria-label="Close the menu" onClick={() => setMenu(false)} />}
       {small ? <SmallTop desk={desk} bar={{ ...bar, onPick: (id) => { pick(id); setView('ai'); } }} onMenu={() => setMenu(true)} /> : <Top items={topItems(layout, sidebar)} bar={bar} />}
       <LinkBanner />
-      <div className={`stage ${split ? `split-view show-${view}` : ''}`}>
+      <div ref={stage} className={`stage ${split ? `split-view show-${view}` : ''}`}>
         {!started ? <Start key={desk.id} desk={desk} onNeedProvider={setHeld} /> : (
           <>
             {split && <Workspace key={desk.id} desk={desk} />}
