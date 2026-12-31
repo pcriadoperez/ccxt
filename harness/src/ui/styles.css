@@ -133,6 +133,8 @@ dialog { border: 1px solid var(--line); border-radius: 8px; background: var(--bg
 .notes { white-space: pre-line; }
 button.chatgpt { background: #000; color: #fff; border-color: #555; padding: 9px 18px; justify-self: start; }
 
+.hook { border-bottom: 1px solid var(--line); padding-bottom: 10px; } .hook details { margin-left: 26px; } .hook pre { max-height: 260px; overflow: auto; font-size: 12px; white-space: pre-wrap; } .hook small.error { color: var(--down); }
+
 /* Pairing, in the desktop's settings. The code is always dark on white, which cameras read best. */
 .pairing { display: grid; grid-template-columns: 220px 1fr; gap: 18px; align-items: start; } .pairing > div:last-child { display: grid; gap: 10px; } .qr { background: #fff; border-radius: 6px; line-height: 0; } .qr svg { width: 100%; height: auto; }
 

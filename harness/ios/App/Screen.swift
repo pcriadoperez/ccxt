@@ -126,7 +126,7 @@ final class Screen: UIViewController, WKScriptMessageHandlerWithReply, WKNavigat
     private func askToUnlock() {
         unlock.isHidden = true
         Task {
-            let known = (try? await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Open your trading desk")) ?? false
+            let known = (try? await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Open your workspace")) ?? false
             if known { locked = false }
             unlock.isHidden = known
             cover.isHidden = known && asleepSince == nil

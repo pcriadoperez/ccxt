@@ -112,14 +112,17 @@ test('a phone sees no secrets and cannot touch keys, limits, connectors or other
   c.engine.settings.mcp = [{ id: 'm', name: 'News', url: `https://a.b/?key=${secret}` }] as any;
   c.engine.settings.proxies = [{ id: 'px', name: 'Office', url: 'http://proxy.example:8080', user: 'proxy-user' }];
   c.engine.settings.exchangeProxy = 'px';
+  Object.assign(c.engine.settings, { heartbeat: { minutes: 60, from: '08:00', to: '22:00' }, guard: { on: true, pct: 3 }, feeds: ['a/b'] });
   c.engine.rpc.saveMemory({ kind: 'you', text: 'lives-in-a-private-place' });
   c.engine.settings.providers = [{ id: 'p', name: 'P', kind: 'openai', baseUrl: 'https://private.example/v1', model: 'm' }];
   const p = await phone();
   await p.link.pair(await c.code());
   const all = JSON.stringify(await p.link.call('snapshot'));
+  const picture: any = await p.link.call('snapshot');
+  assert.deepEqual([picture.hooks, picture.settings.heartbeat, picture.settings.guard, picture.settings.feeds], [[], undefined, undefined, undefined]);
   for (const hidden of [secret, 'lives-in-a-private-place', 'proxy.example', 'proxy-user', 'private.example', c.secrets.remote.key, p.pipe.id]) assert.ok(!all.includes(hidden), hidden);
   const closed = Object.keys(c.engine.rpc).filter((m) => !PHONE_CALLS.has(m));
-  for (const m of ['saveAccount', 'removeAccount', 'saveProvider', 'saveMcp', 'saveTelegram', 'removeTelegram', 'phonePair', 'phoneRemove', 'saveWakes', 'checkKey', 'listModels', 'chatgptStart', 'recordingDelete']) assert.ok(closed.includes(m), m);
+  for (const m of ['saveAccount', 'removeAccount', 'saveProvider', 'saveMcp', 'saveTelegram', 'removeTelegram', 'phonePair', 'phoneRemove', 'saveWakes', 'saveMemory', 'decideMemory', 'saveHeartbeat', 'saveGuard', 'switchHook', 'deleteHook', 'saveProxy', 'checkKey', 'listModels', 'chatgptStart', 'recordingDelete']) assert.ok(closed.includes(m), m);
   for (const m of [...closed, 'constructor', '__proto__', 'toString']) await assert.rejects(p.link.call(m, {}), /only be changed on the computer/, m);
   for (const m of PHONE_CALLS) assert.ok(Object.hasOwn(c.engine.rpc, m), `${m} does not exist`);
   c.engine.rpc.saveWakes({ value: 5 });

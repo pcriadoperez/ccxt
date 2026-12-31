@@ -90,11 +90,11 @@ await step('one scan connects it', async () => {
   await shot('1-pairing');
   scanned = (await call('snapshot') as any).phones.pairing.text;
   await phone.getByRole('button', { name: 'Scan the code' }).click();
-  await phone.getByRole('heading', { name: 'What should this desk do?' }).waitFor();
+  await phone.getByRole('heading', { name: 'What should this workspace do?' }).waitFor();
   await desktop.locator('.item', { hasText: 'Test iPhone' }).getByText('Connected directly').waitFor();
   await desktop.locator('.settings nav').getByRole('button', { name: 'Close' }).click();
 });
-await step('a request typed on the phone builds the desk on both', async () => {
+await step('a request typed on the phone builds the workspace on both', async () => {
   await phone.getByRole('textbox', { name: 'Message' }).fill('build me a desk');
   await phone.getByRole('button', { name: 'Send', exact: true }).click();
   await desktop.locator('.workspace .widget').nth(5).waitFor();
@@ -124,7 +124,7 @@ await step('a question typed on the desktop is answered on both', async () => {
   await shot('5-chat');
 });
 await step('a paper order from the phone shows on the desktop', async () => {
-  await phone.locator('.tabs').getByRole('button', { name: 'Desk' }).click();
+  await phone.locator('.tabs').getByRole('button', { name: 'Workspace' }).click();
   await phone.locator('.ticket input').first().fill('0.001');
   await phone.locator('.ticket button.primary').click();
   await phone.locator('.ticket').getByText(/Filled at/).waitFor();
@@ -135,7 +135,7 @@ await step('nothing on the phone is wider than its screen', async () => {
   const wide = await phone.evaluate(() => [...document.querySelectorAll('body *')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 1 && !el.closest('.rail, .scroll-x, .body, .segments, .chart-area, table, nav'); }).slice(0, 5).map((el) => `${el.tagName}.${el.className}`));
   assert.deepEqual(wide, []);
 });
-await step('the list of desks, settings and halting', async () => {
+await step('the list of workspaces, settings and halting', async () => {
   await phone.getByRole('button', { name: 'Menu' }).click();
   await phone.locator('.rail .pick').first().waitFor();
   await phone.waitForTimeout(300);

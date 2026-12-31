@@ -49,7 +49,7 @@ try {
   await until(() => Object.keys(engine.remote.view().online).length, 'the phone connecting');
   console.log('ok    the app pairs by itself with the code');
   await until(() => asked.includes('subscribe'), 'the phone asking for live prices');
-  console.log('ok    it shows the desk and asks for live prices');
+  console.log('ok    it shows the workspace and asks for live prices');
   await until(() => probed, 'the panel running');
   assert.deepEqual(JSON.parse(probed), NOTHING);
   console.log('ok    a panel runs, and cannot reach the network, the app around it or the iPhone');

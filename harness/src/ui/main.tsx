@@ -39,12 +39,12 @@ function Rail({ active, onPick, onOpen }: { active: string; onPick: (id: string)
   const [editing, setEditing] = useState<string>();
   const [removing, setRemoving] = useState<Desk>();
   return (
-    <nav className="rail" aria-label="Desks">
-      <h2>Desks</h2>
+    <nav className="rail" aria-label="Workspaces">
+      <h2>Workspaces</h2>
       {desks.map((d) => (
         <div key={d.id} className="desk" aria-current={d.id === active ? 'page' : undefined}>
           {editing === d.id ? (
-            <input autoFocus aria-label="Desk name" defaultValue={d.name} onBlur={(e) => { setEditing(undefined); void call('renameDesk', { deskId: d.id, name: e.target.value }); }} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+            <input autoFocus aria-label="Workspace name" defaultValue={d.name} onBlur={(e) => { setEditing(undefined); void call('renameDesk', { deskId: d.id, name: e.target.value }); }} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
           ) : (
             <button className="pick" title="Double-click to rename" onClick={() => onPick(d.id)} onDoubleClick={() => setEditing(d.id)}>
               <span>{d.name}</span>{STATE[d.state] && <small className={d.state}><i />{STATE[d.state]}</small>}
@@ -53,15 +53,15 @@ function Rail({ active, onPick, onOpen }: { active: string; onPick: (id: string)
           <button className="icon" aria-label={`Close ${d.name}`} onClick={() => setRemoving(d)}>×</button>
         </div>
       ))}
-      <button className="add" onClick={() => void call('addDesk').then(onPick)}>Add a desk</button>
+      <button className="add" onClick={() => void call('addDesk').then(onPick)}>Add a workspace</button>
       <span className="grow" />
       {small
         ? <div className="more"><button onClick={() => onOpen(phone ? 'phone' : 'ai')}><Icon d={SLIDERS} />Settings</button><button onClick={() => onOpen('about')}><Logo size={18} />About</button></div>
         : <button className="brand" title="About CCXT Harness" aria-label="About CCXT Harness" onClick={() => onOpen('about')}><Logo size={27} /></button>}
       {removing && (
-        <Modal label="Close desk" onClose={() => setRemoving(undefined)}>
+        <Modal label="Close workspace" onClose={() => setRemoving(undefined)}>
           <div className="confirm"><h2>Close “{removing.name}”?</h2><p>This deletes its chat, stops and deletes its strategies, and removes its watches. Balances and order history stay.</p>
-            <div className="bar"><button className="danger" onClick={() => { void call('removeDesk', { deskId: removing.id }); setRemoving(undefined); }}>Close desk</button><button onClick={() => setRemoving(undefined)}>Keep it</button></div></div>
+            <div className="bar"><button className="danger" onClick={() => { void call('removeDesk', { deskId: removing.id }); setRemoving(undefined); }}>Close workspace</button><button onClick={() => setRemoving(undefined)}>Keep it</button></div></div>
         </Modal>
       )}
     </nav>
@@ -168,7 +168,7 @@ function Start({ desk, onNeedProvider }: { desk: Desk; onNeedProvider: (held: He
     <main className="start">
       <div>
         <Logo size={45} />
-        <h1>What should this desk do?</h1>
+        <h1>What should this workspace do?</h1>
         <Composer desk={desk} big onNeedProvider={onNeedProvider} />
         <ul>{EXAMPLES.map((e) => <li key={e}><button onClick={() => (settings.activeProvider ? void call('chat', { deskId: desk.id, text: e }) : onNeedProvider({ text: e, files: [] }))}>{e}</button></li>)}</ul>
         <p className="muted">{accounts.every((a) => a.env === 'paper') ? 'Trading on paper: live prices, simulated money. Add real accounts in Settings when you are ready.' : 'It uses paper accounts unless you name a real one.'}</p>
@@ -227,7 +227,7 @@ function App() {
       </div>
       {small && split && (
         <nav className="tabs" aria-label="View">
-          <button aria-pressed={view === 'desk'} onClick={() => setView('desk')}>Desk</button>
+          <button aria-pressed={view === 'desk'} onClick={() => setView('desk')}>Workspace</button>
           <button aria-pressed={view === 'ai'} onClick={() => setView('ai')}>AI{waiting > 0 ? <b className="count">{waiting}</b> : desk.state === 'working' && <i className="pulse" aria-label="Working" />}</button>
         </nav>
       )}
@@ -236,7 +236,7 @@ function App() {
       {state.countsUsage && !state.settings.usage && !asked && <UsageQuestion onDone={() => setAsked(true)} />}
       {held !== undefined && (
         <Modal label="Choose your AI" onClose={() => setHeld(undefined)}>
-          <div className="confirm wide"><h2>Which AI should run your desk?</h2><p>Your message is kept and sent as soon as this is set up.</p>
+          <div className="confirm wide"><h2>Which AI should run your workspace?</h2><p>Your message is kept and sent as soon as this is set up.</p>
             <ProviderForm onSaved={() => { void call('chat', { deskId: desk.id, ...held }); setHeld(undefined); }} /></div>
         </Modal>
       )}

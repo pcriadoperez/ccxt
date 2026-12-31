@@ -4,7 +4,7 @@ import os from 'node:os';
 import { pack, unpack } from '../shared/frames';
 import { version } from '../shared/release';
 import { ALPN, MAX_FRAME, MAX_HELLO, PING_MS, PROTOCOL, SILENT_MS, pairText, type FromPhone, type Goodbye, type PairedPhone, type PhonesView, type RemoteSettings, type ToPhone } from '../shared/remote';
-import type { Snapshot } from '../shared/types';
+import type { Settings, Snapshot } from '../shared/types';
 import { redact } from './redact';
 
 const PAIR_MS = 5 * 60_000;
@@ -29,11 +29,17 @@ export const PHONE_CALLS = new Set([
 /** Everything a phone hears about. */
 const PHONE_EVENTS = new Set(['chat', 'delta', 'desks', 'approvals', 'notice', 'equity', 'accounts', 'orders', 'strategies', 'watches', 'news', 'mcp', 'settings', 'panels', 'recordings']);
 
-/** Addresses and commands of connectors and proxies can hold keys, and the phone does not need them. */
+/**
+ * What a phone gets of a payload. Addresses and commands of connectors and proxies can hold keys, and the phone does not need them.
+ * Settings are named one by one, so that a new one stays on the computer until somebody decides otherwise.
+ */
 export function forPhone(name: string, value: any): unknown {
   if (name === 'settings') {
-    const { telegram, remote, chatgpt, usage, feeds, mcp, providers, proxies, exchangeProxy, otherProxy, ...rest } = value;
-    return { ...rest, accounts: rest.accounts.map(({ proxy, ...a }: any) => a), mcp: [], providers: providers.map(({ id, name, kind, model }: any) => ({ id, name, kind, model })) };
+    const { accounts, providers, activeProvider, maxWakesPerHour, look, recordingLimitGb, halted }: Settings = value;
+    return {
+      accounts: accounts.map(({ proxy, ...a }) => a), providers: providers.map(({ id, name, kind, model }) => ({ id, name, kind, model })), mcp: [],
+      activeProvider, maxWakesPerHour, look, recordingLimitGb, halted,
+    };
   }
   if (name === 'mcp') return value.map(({ url, command, args, ...m }: any) => m);
   return value;
@@ -231,7 +237,7 @@ export class Remote {
         if (!known && this.paired().length >= MAX_PHONES) return bye('busy');
         this.stopPairing();
         phone = { id, name, added: Date.now(), lastSeen: Date.now() };
-        this.hooks.notice('warn', `${name} is now connected`, 'It can see your desks, talk to the AI and trade within your limits. If this was not you, remove it in Settings, Phone.');
+        this.hooks.notice('warn', `${name} is now connected`, 'It can see your workspaces, talk to the AI and trade within your limits. If this was not you, remove it in Settings, Phone.');
       } else if (known) phone = { ...known, name, lastSeen: Date.now() };
       else return bye('unknown');
     } catch {
@@ -316,9 +322,17 @@ export class Remote {
   }
 
   private picture() {
-    const s: any = this.hooks.snapshot();
-    // A phone can join while the AI is in the middle of a sentence.
-    return { ...s, settings: forPhone('settings', s.settings), mcp: forPhone('mcp', s.mcp), telegram: { status: 'off' }, phones: { status: 'off', reachable: false, online: {} }, playbooks: [], memory: { you: '', lessons: '', limits: s.memory.limits, unsure: [] }, equity: s.equity.slice(-1500), countsUsage: false, drafts: Object.fromEntries(this.drafts) };
+    const { settings, desks, accounts, strategies, watches, approvals, notices, orders, news, mcp, panels, recordings, equity, memory } = this.hooks.snapshot();
+    // Named one by one, so that a new part does not compile until somebody decides whether phones get it.
+    const picture: Snapshot & { drafts: unknown } = {
+      desks, accounts, strategies, watches, approvals, notices, orders, news, panels, recordings,
+      settings: forPhone('settings', settings) as Settings, mcp: forPhone('mcp', mcp) as Snapshot['mcp'], equity: equity.slice(-1500),
+      telegram: { status: 'off' }, phones: { status: 'off', reachable: false, online: {} }, playbooks: [], countsUsage: false,
+      memory: { you: '', lessons: '', limits: memory.limits, unsure: [] }, hooks: [],
+      // A phone can join while the AI is in the middle of a sentence.
+      drafts: Object.fromEntries(this.drafts),
+    };
+    return picture;
   }
 
   /** Called with everything the engine tells the window. */

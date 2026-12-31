@@ -269,7 +269,7 @@ class Main : Activity() {
         if (asking) return
         asking = true
         scope.launch {
-            if (prove("Open your trading desk")) {
+            if (prove("Open your workspace")) {
                 locked = false
                 cover.visibility = View.GONE
                 web.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO

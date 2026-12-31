@@ -7,7 +7,7 @@ const JS = path.join(rec, 'phone.js'), CAM = path.join(rec, 'cam.png'); const sl
 const W = (kind: string, props: any, x: number, y: number, w: number, h: number) => ({ kind, props, x, y, w, h }); const m = { exchange: 'okx', symbol: 'BTC/USDT' };
 const A: Record<string, any[]> = {
   'Set me up to trade Bitcoin': [{ calls: [{ name: 'layout_set', args: { mode: 'replace', widgets: [W('chart', { ...m, timeframe: '15m' }, 0, 0, 8, 8), W('ticket', m, 8, 0, 4, 9), W('orders', {}, 0, 8, 8, 5), W('book', m, 8, 9, 4, 8)] } }] }, { text: 'Your desk is ready: a live Bitcoin chart, an order ticket, your orders and the order book. It trades on paper money.' }],
-  'what can I do from my phone': [{ text: 'You can see every desk, talk to me and trade within your limits. Everything stays in step with this computer.' }] };
+  'what can I do from my phone': [{ text: 'You can see every workspace, talk to me and trade within your limits. Everything stays in step with this computer.' }] };
 const server = http.createServer(async (q, r) => {
   if (q.url!.endsWith('/models')) return void r.setHeader('content-type', 'application/json').end('{"object":"list","data":[{"id":"demo","object":"model"}]}');
   let b = ''; for await (const c of q) b += c; const ms = JSON.parse(b).messages; const has = (x: any) => Object.keys(A).find((k) => JSON.stringify(x.content).includes(k));
@@ -45,9 +45,9 @@ try {
   const end = Date.now() + 15000; while (!Object.keys((await snap()).phones.online).length) { if (Date.now() > end) throw new Error('not paired'); await sleep(50); } mark('paired');
   await sleep(2300); await dclick(d.locator('.settings nav').getByRole('button', { name: 'Close' })); await sleep(900);
   mark('ask'); await run(`D.type('textarea','Set me up to trade Bitcoin',55)`); await sleep(2100); await run(`D.tap('button','Send')`);
-  await d.locator('.workspace .widget').nth(3).waitFor(); mark('desk'); await d.getByText('It trades on paper money').waitFor(); await sleep(1200); await run(`D.tap('.tabs button','Desk')`); await sleep(4200);
+  await d.locator('.workspace .widget').nth(3).waitFor(); mark('desk'); await d.getByText('It trades on paper money').waitFor(); await sleep(1200); await run(`D.tap('.tabs button','Workspace')`); await sleep(4200);
   mark('reply'); await run(`D.tap('.tabs button','AI')`); await sleep(700); const box = d.getByRole('textbox', { name: 'Message' }); await dclick(box); await box.pressSequentially('what can I do from my phone?', { delay: 50 }); await sleep(300); await dclick(d.getByRole('button', { name: 'Send', exact: true })); await d.getByText('in step with this computer').waitFor(); await sleep(2200);
-  mark('order'); await run(`D.tap('.tabs button','Desk')`); await sleep(900); await run(`document.querySelector('.ticket').closest('.widget').scrollIntoView({behavior:'smooth',block:'start'})`); await sleep(1100); await run(`D.type('.ticket input','0.001',150)`); await sleep(1500); await run(`D.tap('.ticket button.primary')`);
+  mark('order'); await run(`D.tap('.tabs button','Workspace')`); await sleep(900); await run(`document.querySelector('.ticket').closest('.widget').scrollIntoView({behavior:'smooth',block:'start'})`); await sleep(1100); await run(`D.type('.ticket input','0.001',150)`); await sleep(1500); await run(`D.tap('.ticket button.primary')`);
   await d.locator('.widget', { hasText: 'Orders' }).getByText('BTC/USDT').first().waitFor(); mark('filled'); await sleep(4000);
 } catch (e) { bad = e; console.error(e); await d.screenshot({ path: path.join(rec, 'failed.png') }); sim(['io', DEV, 'screenshot', path.join(rec, 'failed-phone.png')]); }
 mark('end'); v.kill('SIGINT'); await new Promise((r) => v.on('close', r)); await cdp.send('Page.stopScreencast'); fs.writeFileSync(path.join(rec, 'marks.json'), JSON.stringify({ marks, frames }));

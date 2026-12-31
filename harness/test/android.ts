@@ -79,7 +79,7 @@ try {
   await until(() => Object.keys(engine.remote.view().online).length, 'the phone connecting');
   console.log('ok    it pairs with the code');
   await until(() => asked.includes('subscribe'), 'the phone asking for live prices');
-  console.log('ok    it shows the desk and asks for live prices');
+  console.log('ok    it shows the workspace and asks for live prices');
   await until(() => probed, 'the panel running');
   assert.deepEqual(JSON.parse(probed), NOTHING);
   console.log('ok    a panel runs, and cannot reach the network, the app around it or the phone');
@@ -92,7 +92,7 @@ try {
   const step = async (name: string, work: () => Promise<void>) => {
     try { await work(); console.log('ok   ', name); } catch (e) { failed = true; console.error('FAIL ', name, String(e)); try { find(''); console.error((adb('shell', 'cat', '/sdcard/ui.xml').match(/(text|content-desc)="[^"]+"/g) ?? []).join(' ')); shot(`failed-${name.replace(/\W+/g, '-').slice(0, 20)}`); } catch { /* the phone is gone */ } }
   };
-  await step('the menu adds a desk on the computer, and Back closes the menu and not the app', async () => {
+  await step('the menu adds a workspace on the computer, and Back closes the menu and not the app', async () => {
     // The tool that reads the screen does not notice the open menu, so this goes by where the button is.
     const [width, height] = adb('shell', 'wm', 'size').match(/(\d+)x(\d+)/)!.slice(1).map(Number);
     await tap('Menu');
@@ -129,7 +129,7 @@ try {
     try {
       adb('shell', 'am', 'force-stop', id);
       launch();
-      await see('Open your trading desk');
+      await see('Open your workspace');
       shot('5-locked');
       adb('shell', 'input', 'text', '1234');
       adb('shell', 'input', 'keyevent', 'ENTER');
