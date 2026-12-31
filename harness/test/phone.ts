@@ -84,6 +84,10 @@ const step = async (name: string, work: () => Promise<unknown>) => {
   }
 };
 const call = (method: string, args?: unknown) => desktop.evaluate(([m, a]: any) => (window as any).harness.call(m, a), [method, args]);
+const until = async (ready: () => Promise<unknown>, what: string) => {
+  for (let i = 0; i < 100; i++, await new Promise((r) => setTimeout(r, 200))) if (await ready()) return;
+  throw new Error(`never happened: ${what}`);
+};
 desktop.setDefaultTimeout(15_000);
 phone.setDefaultTimeout(15_000);
 
@@ -165,6 +169,21 @@ await step('the AI asks about limits: the phone says where they are changed, and
   await there.waitFor({ state: 'detached' });
   await phone.getByText('The limits stay as they were.').waitFor();
   await phone.locator('.tabs').getByRole('button', { name: 'Workspace' }).click();
+});
+await step('a reached total-loss stop stays in sight on the phone until the computer lifts it', async () => {
+  const account = async () => (await call('snapshot') as any).settings.accounts.find((a: any) => a.name === 'Paper OKX');
+  const a = await account();
+  await call('saveAccount', { account: { ...a, limits: { ...a.limits, totalLossUsd: 0.01 } } });
+  await until(async () => (await account()).limits.lossCount, 'the count');
+  // Selling back what was bought costs a fee, which is more than the cent.
+  await phone.locator('.ticket').getByRole('button', { name: 'Sell', exact: true }).click();
+  await phone.locator('.ticket input').first().fill('0.0009');
+  await phone.locator('.ticket button.primary').click();
+  await phone.getByText('Total-loss stop reached: Paper OKX. Everything was closed.').waitFor({ timeout: 60_000 });
+  await shot('5-stopped');
+  await call('restartLossCount', { id: a.id });
+  await phone.locator('.link-banner').waitFor({ state: 'detached' });
+  await call('saveAccount', { account: { ...a, limits: { ...a.limits, totalLossUsd: 0 } } });
 });
 await step('on its side, the phone has the columns of the desktop, and room for a word about the line', async () => {
   await phone.setViewportSize({ width: 915, height: 412 });

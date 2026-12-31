@@ -1,7 +1,7 @@
 {
   "name": "ccxt-harness",
   "productName": "CCXT Harness",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Local desktop app where an AI you choose builds, runs and watches crypto trading strategies through CCXT",
   "license": "MIT",
@@ -20,6 +20,7 @@
     "test:phone": "node build.mjs && tsx test/phone.ts",
     "test:panels": "node build.mjs && tsx test/panels.ts",
     "test:account": "tsx test/account.ts",
+    "test:xperp": "tsx test/xperp.ts",
     "test:live": "tsx test/live.ts",
     "test:record": "tsx test/record.ts",
     "test:update": "tsx test/update.ts",

@@ -23,7 +23,7 @@ code, pre { font: 12px/1.55 'IBM Plex Mono', monospace; }
 code { background: var(--raised); padding: 1px 4px; border-radius: 3px; }
 pre { margin: 0; background: var(--back); border: 1px solid var(--line); border-radius: 5px; padding: 10px; overflow: auto; max-height: 340px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .num, th { font-family: var(--num-font); font-variant-numeric: tabular-nums; }
-.up { color: var(--up); } .down { color: var(--down); } .muted { color: var(--muted); } .grow { flex: 1; min-height: 0; min-width: 0; } .relative { position: relative; }
+.losscount { margin: -4px 0 14px; } .losscount p { margin: 0 0 6px; } .up { color: var(--up); } .down { color: var(--down); } .muted { color: var(--muted); } .grow { flex: 1; min-height: 0; min-width: 0; } .relative { position: relative; }
 .fill { width: 100%; height: 100%; } .column { display: flex; flex-direction: column; } .big { font-size: 19px; }
 .error { color: var(--down); overflow-wrap: anywhere; } .warn { color: var(--accent); } .empty { color: var(--muted); padding: 6px 0; } .center { display: grid; place-items: center; height: 100%; }
 .bar { display: flex; align-items: center; gap: 10px; }
@@ -155,7 +155,7 @@ button.chatgpt { background: #000; color: #fff; border-color: #555; padding: 9px
 
 /* The phone app, and any window too small for columns. */
 .pair-phone { min-height: 100%; display: grid; gap: 16px; align-content: center; justify-items: start; max-width: 420px; margin: 0 auto; padding: 24px; } .pair-phone h1 { font-size: 25px; line-height: 1.2; } .pair-phone form { display: flex; width: 100%; } .pair-phone > .primary { justify-self: stretch; padding: 12px; }
-.link-banner { background: var(--raised); color: var(--muted); padding: 7px 14px; font-size: 13px; } .app:has(> .link-banner) { grid-template-rows: auto auto minmax(0, 1fr); } .app:has(> .link-banner) .rail { grid-row: 1 / 4; } .link-banner.offline { background: var(--accent); color: var(--on-accent); }
+.link-banner { background: var(--raised); color: var(--muted); padding: 7px 14px; font-size: 13px; } .app:has(> .link-banner) { grid-template-rows: auto auto minmax(0, 1fr); } .app:has(> .link-banner) .rail { grid-row: 1 / 4; } .link-banner.offline { background: var(--accent); color: var(--on-accent); } .link-banner.stopped { color: var(--down); }
 .away :is(.workspace, .messages) { opacity: 0.55; }
 .menu, .burger, .tabs, .shade { display: none; }
 @media (hover: none) { .grip .icon, .desk .icon { visibility: visible; } .chart-zoom { opacity: 1; } }

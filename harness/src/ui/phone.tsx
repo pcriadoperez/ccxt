@@ -46,7 +46,13 @@ const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit
 
 export function LinkBanner() {
   const link = useLink();
-  if (!link || link.phase === 'online') return null;
+  const state = useStore();
+  if (!link) return null;
+  if (link.phase === 'online') {
+    const stopped = state?.settings.accounts.filter((a) => a.limits.lossCount?.hit) ?? [];
+    if (!stopped.length) return null;
+    return <div className="link-banner stopped" role="status">Total-loss stop reached: {stopped.map((a) => a.name).join(', ')}. {stopped.every((a) => a.limits.lossCount!.hit!.done) ? 'Everything was closed.' : 'Closing everything now.'} Trading there can only be allowed again on the computer.</div>;
+  }
   return <div className={`link-banner ${link.phase}`} role="status">{link.problem || (link.phase === 'connecting' ? `Connecting to ${link.computer?.name ?? 'your computer'}` : `${link.computer?.name ?? 'Your computer'} is out of reach${link.heard ? `. This is how it was at ${clock(link.heard)}` : '. Check that it is on and awake'}`)}</div>;
 }
 
