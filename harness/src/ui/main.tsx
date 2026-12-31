@@ -13,6 +13,7 @@ import { GridLayout, useContainerWidth } from 'react-grid-layout';
 import type { Desk, Notice } from '../shared/types';
 import { Icon } from './chartwidget';
 import { Chat, Composer, type Held } from './chat';
+import { Journal } from './journal';
 import { LinkBanner, phone, PhoneGate, useLink } from './phone';
 import { setLook } from './theme';
 import { ago, signed, tone, usd } from './format';
@@ -33,7 +34,7 @@ const EXAMPLES = [
 const narrow = matchMedia('(max-width: 760px)');
 const useNarrow = () => useSyncExternalStore((l) => { narrow.addEventListener('change', l); return () => narrow.removeEventListener('change', l); }, () => narrow.matches);
 
-function Rail({ active, onPick, onOpen }: { active: string; onPick: (id: string) => void; onOpen: (t: SettingsTab) => void }) {
+function Rail({ active, onPick, onOpen, onJournal }: { active: string; onPick: (id: string) => void; onOpen: (t: SettingsTab) => void; onJournal: () => void }) {
   const small = useNarrow();
   const { desks } = useApp();
   const [editing, setEditing] = useState<string>();
@@ -56,7 +57,7 @@ function Rail({ active, onPick, onOpen }: { active: string; onPick: (id: string)
       <button className="add" onClick={() => void call('addDesk').then(onPick)}>Add a workspace</button>
       <span className="grow" />
       {small
-        ? <div className="more"><button onClick={() => onOpen(phone ? 'phone' : 'ai')}><Icon d={SLIDERS} />Settings</button><button onClick={() => onOpen('about')}><Logo size={18} />About</button></div>
+        ? <div className="more"><button onClick={onJournal}><Icon d={BARS} />Journal</button><button onClick={() => onOpen(phone ? 'phone' : 'ai')}><Icon d={SLIDERS} />Settings</button><button onClick={() => onOpen('about')}><Logo size={18} />About</button></div>
         : <button className="brand" title="About CCXT Harness" aria-label="About CCXT Harness" onClick={() => onOpen('about')}><Logo size={27} /></button>}
       {removing && (
         <Modal label="Close workspace" onClose={() => setRemoving(undefined)}>
@@ -70,6 +71,7 @@ function Rail({ active, onPick, onOpen }: { active: string; onPick: (id: string)
 
 const BELL = 'M4 12.5h10c-1-1.2-1.5-2.4-1.5-5a3.5 3.5 0 0 0-7 0c0 2.6-.5 3.8-1.5 5ZM7.5 15a1.6 1.6 0 0 0 3 0M9 4V2.8';
 const SLIDERS = 'M2.5 5.5h6M12.5 5.5h3M2.5 12.5h3M9.5 12.5h6M10.5 3.5a2 2 0 1 0 0 4a2 2 0 1 0 0-4M7.5 10.5a2 2 0 1 0 0 4a2 2 0 1 0 0-4';
+const BARS = 'M3 15.5h12M4.5 12.5v-4M9 12.5v-9M13.5 12.5V7';
 const MENU = 'M2.5 5h13M2.5 9h13M2.5 13h13';
 const STOP = 'M6.2 2h5.6L16 6.2v5.6L11.8 16H6.2L2 11.8V6.2ZM6.8 6.8h4.4v4.4H6.8Z';
 
@@ -87,7 +89,7 @@ function Halt({ small, onHalt }: { small: boolean; onHalt: () => void }) {
   return <button className="halt armed" onClick={onHalt}>Tap again to halt</button>;
 }
 
-function Top({ onSettings, onPick, desk, onMenu }: { onSettings: (t: SettingsTab) => void; onPick: (id: string) => void; desk?: Desk; onMenu: () => void }) {
+function Top({ onSettings, onJournal, onPick, desk, onMenu }: { onSettings: (t: SettingsTab) => void; onJournal: () => void; onPick: (id: string) => void; desk?: Desk; onMenu: () => void }) {
   const { accounts, settings, approvals, notices } = useApp();
   const [list, setList] = useState(false);
   const { run } = useAction();
@@ -111,6 +113,7 @@ function Top({ onSettings, onPick, desk, onMenu }: { onSettings: (t: SettingsTab
         {list && <div className="popover">{notices.length ? [...notices].reverse().slice(0, 40).map((n) => <div key={n.id} className={`alert ${n.level}`}><b>{n.title}</b><p>{n.text}</p><small>{ago(n.time)}</small></div>) : <p className="empty">No alerts yet.</p>}</div>}
       </div>
       <RestartToUpdate className="primary" />
+      {!small && <button title="What your trading really made, after fees and funding" onClick={onJournal}>Journal</button>}
       {!small && <button onClick={() => onSettings('ai')}>Settings</button>}
       {settings.halted
         ? <button className="resume" onClick={() => run(() => call('resume'))}>Trading is halted. Resume</button>
@@ -193,6 +196,7 @@ function App() {
   const [picked, setPicked] = useState(() => localStorage.getItem('desk') ?? '');
   const [settings, setSettings] = useState<SettingsTab>();
   const [held, setHeld] = useState<Held>();
+  const [journal, setJournal] = useState(false);
   const [asked, setAsked] = useState(false);
   const small = useNarrow();
   const link = useLink();
@@ -213,9 +217,9 @@ function App() {
   const started = desk.chat.length > 0 || desk.widgets.length > 0;
   return (
     <div className={`app ${menu ? 'menu-open' : ''} ${link && link.phase !== 'online' ? 'away' : ''}`}>
-      <Rail active={desk.id} onPick={pick} onOpen={(t) => { setMenu(false); setSettings(t); }} />
+      <Rail active={desk.id} onPick={pick} onOpen={(t) => { setMenu(false); setSettings(t); }} onJournal={() => { setMenu(false); setJournal(true); }} />
       {menu && <button className="shade" aria-label="Close the menu" onClick={() => setMenu(false)} />}
-      <Top onSettings={setSettings} onPick={(id) => { pick(id); setView('ai'); }} desk={small ? desk : undefined} onMenu={() => setMenu(true)} />
+      <Top onSettings={setSettings} onJournal={() => setJournal(true)} onPick={(id) => { pick(id); setView('ai'); }} desk={small ? desk : undefined} onMenu={() => setMenu(true)} />
       <LinkBanner />
       <div className={`stage ${split ? `split-view show-${view}` : ''}`}>
         {!started ? <Start key={desk.id} desk={desk} onNeedProvider={setHeld} /> : (
@@ -233,6 +237,7 @@ function App() {
       )}
       <Toasts />
       {settings && <SettingsDialog tab={settings} onClose={() => setSettings(undefined)} />}
+      {journal && <Modal label="Journal" onClose={() => setJournal(false)}><div className="sheet"><div className="bar"><h2 className="grow">Journal</h2><button onClick={() => setJournal(false)}>Close</button></div><Journal /></div></Modal>}
       {state.countsUsage && !state.settings.usage && !asked && <UsageQuestion onDone={() => setAsked(true)} />}
       {held !== undefined && (
         <Modal label="Choose your AI" onClose={() => setHeld(undefined)}>

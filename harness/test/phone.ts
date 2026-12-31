@@ -135,6 +135,17 @@ await step('nothing on the phone is wider than its screen', async () => {
   const wide = await phone.evaluate(() => [...document.querySelectorAll('body *')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 1 && !el.closest('.rail, .scroll-x, .body, .segments, .chart-area, table, nav'); }).slice(0, 5).map((el) => `${el.tagName}.${el.className}`));
   assert.deepEqual(wide, []);
 });
+await step('the journal, from the menu', async () => {
+  await phone.getByRole('button', { name: 'Menu' }).click();
+  await phone.getByRole('button', { name: 'Journal' }).click();
+  await phone.locator('dialog .journal').getByText('locked in, after fees and funding').waitFor();
+  await phone.waitForTimeout(300);
+  await shot('5-journal');
+  const over = await phone.locator('dialog').evaluate((d) => d.getBoundingClientRect().right - innerWidth);
+  assert.ok(over <= 0, 'the journal fits the screen');
+  await phone.getByRole('button', { name: 'Close', exact: true }).click();
+  await phone.locator('dialog').waitFor({ state: 'detached' });
+});
 await step('the list of workspaces, settings and halting', async () => {
   await phone.getByRole('button', { name: 'Menu' }).click();
   await phone.locator('.rail .pick').first().waitFor();

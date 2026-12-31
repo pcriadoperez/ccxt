@@ -20,7 +20,7 @@ const MAX_WAITING = 60_000_000;
  * disk and the list of phones stay with whoever sits at the computer. A new call is closed to phones until it is added here.
  */
 export const PHONE_CALLS = new Set([
-  'snapshot', 'subscribe', 'unsubscribe', 'compare', 'arbitrage', 'funding', 'feed', 'metricHistory', 'marketSearch', 'olderCandles', 'timeframes', 'support',
+  'snapshot', 'subscribe', 'unsubscribe', 'compare', 'arbitrage', 'funding', 'feed', 'metricHistory', 'journal', 'marketSearch', 'olderCandles', 'timeframes', 'support',
   'chat', 'stopAgent', 'addDesk', 'renameDesk', 'removeDesk', 'moveWidgets', 'removeWidget', 'useProvider', 'clearLook',
   'decide', 'order', 'cancelOrder', 'strategyStart', 'strategyStop', 'removeWatch', 'halt', 'resume',
   'setChart', 'chartView', 'saveDrawing', 'removeDrawing', 'clearDrawings', 'chartAlert',

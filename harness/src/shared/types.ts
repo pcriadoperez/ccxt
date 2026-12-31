@@ -189,6 +189,7 @@ export interface StrategyView extends StrategySpec {
   orders: number;
   backtest?: BacktestResult;
   replay?: ReplayResult;
+  stress?: StressResult;
 }
 
 export interface BacktestStats {
@@ -213,6 +214,25 @@ export interface BacktestResult {
   equity: [number, number][];
   warnings: string[];
   version: number;
+  /** Different versions tested on this market in this workspace, this one included. */
+  tries: number;
+}
+
+export interface StressCheck { name: string; /** Undefined when it could not be judged. */ ok?: boolean; text: string }
+
+/** Whether a backtest was more than luck. */
+export interface StressResult {
+  version: number;
+  time: number;
+  from: number;
+  to: number;
+  verdict: 'holds' | 'weak' | 'luck' | 'unclear' | 'lost';
+  headline: string;
+  /** How often the best of this many tries looks this good without any skill. */
+  luckPct?: number;
+  tries: number;
+  checks: StressCheck[];
+  notes: string[];
 }
 
 /** A backtest on recorded order books. Money is in dollars. */

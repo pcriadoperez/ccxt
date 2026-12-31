@@ -134,6 +134,9 @@ dialog { border: 1px solid var(--line); border-radius: 8px; background: var(--bg
 button.chatgpt { background: #000; color: #fff; border-color: #555; padding: 9px 18px; justify-self: start; }
 
 .hook { border-bottom: 1px solid var(--line); padding-bottom: 10px; } .hook details { margin-left: 26px; } .hook pre { max-height: 260px; overflow: auto; font-size: 12px; white-space: pre-wrap; } .hook small.error { color: var(--down); }
+.sheet { width: min(980px, 92vw); height: min(820px, 88vh); overflow: auto; padding: 18px 22px; } .sheet > .bar { margin-bottom: 12px; } .journal { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; } .journal .bar { flex-wrap: wrap; } .journal .bar select { width: auto; } .journal .result { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; } .journal .result b { font-size: 27px; } .journal .curve { height: 170px; }
+.missing { border-left: 2px solid var(--accent); padding-left: 10px; color: var(--muted); font-size: 12.5px; } .missing summary { cursor: pointer; color: var(--text); } .missing ul { padding: 4px 0 6px 16px; }
+.checks { list-style: none; padding: 0; display: grid; gap: 7px; } .checks li { display: grid; grid-template-columns: 14px 1fr; gap: 8px; } .checks p { color: var(--muted); } .verdict { margin: 6px 0 8px; } .verdict.holds b { color: var(--up); } .verdict:is(.luck, .lost) b { color: var(--down); } .verdict:is(.weak, .unclear) b { color: var(--accent); }
 
 /* Pairing, in the desktop's settings. The code is always dark on white, which cameras read best. */
 .pairing { display: grid; grid-template-columns: 220px 1fr; gap: 18px; align-items: start; } .pairing > div:last-child { display: grid; gap: 10px; } .qr { background: #fff; border-radius: 6px; line-height: 0; } .qr svg { width: 100%; height: auto; }
@@ -168,6 +171,6 @@ button.chatgpt { background: #000; color: #fff; border-color: #555; padding: 9px
   .tabs .count { background: var(--accent); color: var(--on-accent); border-radius: 9px; padding: 0 6px; margin-left: 7px; font-size: 12px; } .tabs i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-left: 7px; animation: pulse 0.8s infinite alternate; }
   .stage:not(.split-view) { padding-bottom: env(safe-area-inset-bottom); } .toasts { left: 12px; right: 12px; width: auto; bottom: calc(64px + env(safe-area-inset-bottom)); }
   .start { padding: 18px; place-items: start stretch; } .start h1 { font-size: 22px; } .msg { font-size: 15px; } .approval .bar button { padding: 10px 18px; } .approval .bar { flex-wrap: wrap; }
-  dialog { max-width: calc(100vw - 16px); } .confirm, .confirm.wide { width: auto; } .choices, .pair, .picks { grid-template-columns: 1fr; }
+  dialog { max-width: calc(100vw - 16px); } .sheet { width: calc(100vw - 16px); height: 82vh; padding: 14px; } .journal { overflow-x: auto; } .journal .bar > h4 { flex-basis: 100%; } .journal td.num { white-space: nowrap; } .confirm, .confirm.wide { width: auto; } .choices, .pair, .picks { grid-template-columns: 1fr; }
   .settings { display: flex; flex-direction: column; width: calc(100vw - 16px); height: 82vh; } .settings nav { flex-direction: row; overflow-x: auto; padding: 8px; border: 0; border-bottom: 1px solid var(--line); } .settings nav h2 { display: none; } .page { padding: 16px; }
 }
