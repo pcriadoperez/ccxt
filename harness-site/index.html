@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CCXT App</title>
+<meta name="claude:search" content="Product website for CCXT App, an open-source trading app shared by a person and an AI. Visitors draw on a live demo chart, browse a gallery of custom versions of the app, watch a screen rebuild itself, run a small backtest, steer a computer from a phone and see what leaves the machine. White, black, orange and blue, with interactive demos. Landing page, homepage.">
+<meta name="description" content="An open-source trading app for people and AI agents. Draw on the same chart, ask for any layout, test ideas and trade on over 100 exchanges. It runs on your computer, with Claude, ChatGPT, a local model or any other AI.">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="media/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@500;600;700&family=Funnel+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&family=Pixelify+Sans:wght@400;600&display=swap">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<svg hidden>
+  <symbol id="i-apple" viewBox="0 0 24 24"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M22.018 13.298l-3.919 2.218-3.515-3.493 3.543-3.521 3.891 2.202a1.49 1.49 0 0 1 0 2.594zM1.337.924a1.486 1.486 0 0 0-.112.568v21.017c0 .217.045.419.124.6l11.155-11.087L1.337.924zm12.207 10.065l3.258-3.238L3.45.195a1.466 1.466 0 0 0-.946-.179l11.04 10.973zm0 2.067l-11 10.933c.298.036.612-.016.906-.183l13.324-7.54-3.23-3.21z"/></symbol>
+  <symbol id="i-win" viewBox="0 0 24 24"><path d="M2 2h9.5v9.5H2zM12.500 2H22v9.500h-9.500zM2 12.500h9.500V22H2zM12.500 12.500H22V22h-9.500z"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></symbol>
+  <symbol id="i-linux" viewBox="0 0 24 24"><path d="M12.504 0c-.155 0-.315.008-.48.021-4.226.333-3.105 4.807-3.17 6.298-.076 1.092-.3 1.953-1.05 3.02-.885 1.051-2.127 2.75-2.716 4.521-.278.832-.41 1.684-.287 2.489a.424.424 0 00-.11.135c-.26.268-.45.6-.663.839-.199.199-.485.267-.797.4-.313.136-.658.269-.864.68-.09.189-.136.394-.132.602 0 .199.027.4.055.536.058.399.116.728.04.97-.249.68-.28 1.145-.106 1.484.174.334.535.47.94.601.81.2 1.91.135 2.774.6.926.466 1.866.67 2.616.47.526-.116.97-.464 1.208-.946.587-.003 1.23-.269 2.26-.334.699-.058 1.574.267 2.577.2.025.134.063.198.114.333l.003.003c.391.778 1.113 1.132 1.884 1.071.771-.06 1.592-.536 2.257-1.306.631-.765 1.683-1.084 2.378-1.503.348-.199.629-.469.649-.853.023-.4-.2-.811-.714-1.376v-.097l-.003-.003c-.17-.2-.25-.535-.338-.926-.085-.401-.182-.786-.492-1.046h-.003c-.059-.054-.123-.067-.188-.135a.357.357 0 00-.19-.064c.431-1.278.264-2.55-.173-3.694-.533-1.41-1.465-2.638-2.175-3.483-.796-1.005-1.576-1.957-1.56-3.368.026-2.152.236-6.133-3.544-6.139zm.529 3.405h.013c.213 0 .396.062.584.198.19.135.33.332.438.533.105.259.158.459.166.724 0-.02.006-.04.006-.06v.105a.086.086 0 01-.004-.021l-.004-.024a1.807 1.807 0 01-.15.706.953.953 0 01-.213.335.71.71 0 00-.088-.042c-.104-.045-.198-.064-.284-.133a1.312 1.312 0 00-.22-.066c.05-.06.146-.133.183-.198.053-.128.082-.264.088-.402v-.02a1.21 1.21 0 00-.061-.4c-.045-.134-.101-.2-.183-.333-.084-.066-.167-.132-.267-.132h-.016c-.093 0-.176.03-.262.132a.8.8 0 00-.205.334 1.18 1.18 0 00-.09.4v.019c.002.089.008.179.02.267-.193-.067-.438-.135-.607-.202a1.635 1.635 0 01-.018-.2v-.02a1.772 1.772 0 01.15-.768c.082-.22.232-.406.43-.533a.985.985 0 01.594-.2zm-2.962.059h.036c.142 0 .27.048.399.135.146.129.264.288.344.465.09.199.14.4.153.667v.004c.007.134.006.2-.002.266v.08c-.03.007-.056.018-.083.024-.152.055-.274.135-.393.2.012-.09.013-.18.003-.267v-.015c-.012-.133-.04-.2-.082-.333a.613.613 0 00-.166-.267.248.248 0 00-.183-.064h-.021c-.071.006-.13.04-.186.132a.552.552 0 00-.12.27.944.944 0 00-.023.33v.015c.012.135.037.2.08.334.046.134.098.2.166.268.01.009.02.018.034.024-.07.057-.117.07-.176.136a.304.304 0 01-.131.068 2.62 2.62 0 01-.275-.402 1.772 1.772 0 01-.155-.667 1.759 1.759 0 01.08-.668 1.43 1.43 0 01.283-.535c.128-.133.26-.2.418-.2zm1.37 1.706c.332 0 .733.065 1.216.399.293.2.523.269 1.052.468h.003c.255.136.405.266.478.399v-.131a.571.571 0 01.016.47c-.123.31-.516.643-1.063.842v.002c-.268.135-.501.333-.775.465-.276.135-.588.292-1.012.267a1.139 1.139 0 01-.448-.067 3.566 3.566 0 01-.322-.198c-.195-.135-.363-.332-.612-.465v-.005h-.005c-.4-.246-.616-.512-.686-.71-.07-.268-.005-.47.193-.6.224-.135.38-.271.483-.336.104-.074.143-.102.176-.131h.002v-.003c.169-.202.436-.47.839-.601.139-.036.294-.065.466-.065zm2.8 2.142c.358 1.417 1.196 3.475 1.735 4.473.286.534.855 1.659 1.102 3.024.156-.005.33.018.513.064.646-1.671-.546-3.467-1.089-3.966-.22-.2-.232-.335-.123-.335.59.534 1.365 1.572 1.646 2.757.13.535.16 1.104.021 1.67.067.028.135.06.205.067 1.032.534 1.413.938 1.23 1.537v-.043c-.06-.003-.12 0-.18 0h-.016c.151-.467-.182-.825-1.065-1.224-.915-.4-1.646-.336-1.77.465-.008.043-.013.066-.018.135-.068.023-.139.053-.209.064-.43.268-.662.669-.793 1.187-.13.533-.17 1.156-.205 1.869v.003c-.02.334-.17.838-.319 1.35-1.5 1.072-3.58 1.538-5.348.334a2.645 2.645 0 00-.402-.533 1.45 1.45 0 00-.275-.333c.182 0 .338-.03.465-.067a.615.615 0 00.314-.334c.108-.267 0-.697-.345-1.163-.345-.467-.931-.995-1.788-1.521-.63-.4-.986-.87-1.15-1.396-.165-.534-.143-1.085-.015-1.645.245-1.07.873-2.11 1.274-2.763.107-.065.037.135-.408.974-.396.751-1.14 2.497-.122 3.854a8.123 8.123 0 01.647-2.876c.564-1.278 1.743-3.504 1.836-5.268.048.036.217.135.289.202.218.133.38.333.59.465.21.201.477.335.876.335.039.003.075.006.11.006.412 0 .73-.134.997-.268.29-.134.52-.334.74-.4h.005c.467-.135.835-.402 1.044-.7zm2.185 8.958c.037.6.343 1.245.882 1.377.588.134 1.434-.333 1.791-.765l.211-.01c.315-.007.577.01.847.268l.003.003c.208.199.305.53.391.876.085.4.154.78.409 1.066.486.527.645.906.636 1.14l.003-.007v.018l-.003-.012c-.015.262-.185.396-.498.595-.63.401-1.746.712-2.457 1.57-.618.737-1.37 1.14-2.036 1.191-.664.053-1.237-.2-1.574-.898l-.005-.003c-.21-.4-.12-1.025.056-1.69.176-.668.428-1.344.463-1.897.037-.714.076-1.335.195-1.814.12-.465.308-.797.641-.984l.045-.022zm-10.814.049h.01c.053 0 .105.005.157.014.376.055.706.333 1.023.752l.91 1.664.003.003c.243.533.754 1.064 1.189 1.637.434.598.77 1.131.729 1.57v.006c-.057.744-.48 1.148-1.125 1.294-.645.135-1.52.002-2.395-.464-.968-.536-2.118-.469-2.857-.602-.369-.066-.61-.2-.723-.4-.11-.2-.113-.602.123-1.23v-.004l.002-.003c.117-.334.03-.752-.027-1.118-.055-.401-.083-.71.043-.94.16-.334.396-.4.69-.533.294-.135.64-.202.915-.47h.002v-.002c.256-.268.445-.601.668-.838.19-.201.38-.336.663-.336zm7.159-9.074c-.435.201-.945.535-1.488.535-.542 0-.97-.267-1.28-.466-.154-.134-.28-.268-.373-.335-.164-.134-.144-.333-.074-.333.109.016.129.134.199.2.096.066.215.2.36.333.292.2.68.467 1.167.467.485 0 1.053-.267 1.398-.466.195-.135.445-.334.648-.467.156-.136.149-.267.279-.267.128.016.034.134-.147.332a8.097 8.097 0 01-.69.468zm-1.082-1.583V5.64c-.006-.02.013-.042.029-.05.074-.043.18-.027.26.004.063 0 .16.067.15.135-.006.049-.085.066-.135.066-.055 0-.092-.043-.141-.068-.052-.018-.146-.008-.163-.065zm-.551 0c-.02.058-.113.049-.166.066-.047.025-.086.068-.14.068-.05 0-.13-.02-.136-.068-.01-.066.088-.133.15-.133.08-.031.184-.047.259-.005.019.009.036.03.03.05v.02h.003z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M5 9l7 7 7-7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 28"><path d="M2 1.500 21.500 15.500 12.200 17.200 7.200 26z" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></symbol>
+  <symbol id="i-logo" viewBox="0 0 90 90"><path d="M10 10h30v10H20v10h20v10H10zM50 10h30v10H60v10h20v10H50zM10 50h10v10H10zM30 50h10v10H30zM20 60h10v10H20zM10 70h10v10H10zM30 70h10v10H30zM50 50h30v10H70v20H60V60H50z"/></symbol>
+</svg>
+
+<header>
+  <a class="logo" href="#top"><svg><use href="#i-logo"/></svg>CCXT App</a>
+  <nav id="menu" aria-label="Main">
+    <a href="#gallery">Gallery</a><a href="#desks">Build yours</a><a href="#harness">How it works</a><a href="#lab">Testing</a><a href="#venues">Exchanges</a><a href="#phone">Phone</a><a href="#privacy">Privacy</a>
+    <a class="git" href="https://github.com/ccxt/ccxt"><svg><use href="#i-git"/></svg>GitHub</a>
+  </nav>
+  <a class="btn small" href="#get">Download</a>
+  <button id="burger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu"><i></i><i></i></button>
+</header>
+
+<main>
+<section id="top">
+  <canvas id="hero-chart" role="img" aria-label="A candle chart you can draw on. An AI cursor answers each line with a target and a stop."></canvas>
+  <div id="hero-text">
+    <h1>Trade on the same chart as your AI</h1>
+    <p>You draw a line, it answers with a plan. An open-source trading app that runs on your computer, with Claude, ChatGPT, a local model or any other AI.</p>
+    <div class="row">
+      <div class="split" id="split">
+        <button class="btn" type="button" data-main data-get="mac"><svg><use href="#i-apple"/></svg><span>Download for Mac</span></button><button class="btn" type="button" id="split-more" aria-label="Choose another system" aria-expanded="false" aria-controls="split-menu"><svg><use href="#i-down"/></svg></button>
+        <div id="split-menu" hidden>
+          <button type="button" data-get="mac"><svg><use href="#i-apple"/></svg><span><b>Mac</b>Apple silicon</span></button>
+          <button type="button" data-get="win"><svg><use href="#i-win"/></svg><span><b>Windows</b>64-bit</span></button>
+          <button type="button" data-get="linux"><svg><use href="#i-linux"/></svg><span><b>Linux</b>Ubuntu, Debian and others</span></button>
+        </div>
+      </div>
+      <button class="store" type="button" data-get="ios" aria-label="Download on the App Store"><svg><use href="#i-apple"/></svg><span><small>Download on the</small>App Store</span></button>
+      <button class="store" type="button" data-get="android" aria-label="Get it on Google Play"><svg><use href="#i-play"/></svg><span><small>Get it on</small>Google Play</span></button>
+    </div>
+  </div>
+  <div class="cursor" id="cur-you" aria-hidden="true"><svg><use href="#i-arrow"/></svg><b>You</b></div>
+  <div class="cursor" id="cur-ai" aria-hidden="true"><svg><use href="#i-arrow"/></svg><b>AI</b></div>
+  <div id="ai-say" aria-live="polite" hidden></div>
+  <p id="hint" aria-hidden="true">Your turn: drag to draw</p>
+  <div id="hero-dock">
+    <div id="hero-chips"><button type="button" data-q="find support">Find support</button><button type="button" data-q="draw the trend">Draw the trend</button><button type="button" data-q="plan a trade">Plan a trade</button></div>
+    <form id="hero-form"><input id="hero-input" type="text" autocomplete="off" aria-label="Ask the AI" placeholder="Drag on the chart, or ask here"><button type="submit">Send</button></form>
+    <small>Demo with made-up prices and scripted replies</small>
+  </div>
+</section>
+
+<section id="gallery" class="dark">
+  <div id="gal-top">
+    <div id="gal-text-in">
+      <h2>Make it your own app</h2>
+      <p>Every window here is the CCXT App. Tell the AI what you want to see, and it builds a version that is only yours. No code needed.</p>
+      <button class="btn light" id="gal-open" type="button">Browse the gallery</button>
+      <small>Click any window</small>
+    </div>
+    <div id="gal-lean"><div id="gal-wall"></div></div>
+  </div>
+  <div class="wrap">
+    <h3>What you can change</h3>
+    <dl>
+      <div><dt>The layout</dt><dd>Chart, order book, news, portfolio, funding rates and more: 20 kinds of windows to place, size and combine.</dd></div>
+      <div><dt>The look</dt><dd>Your colors, font, corners and surface. It refuses a look that would make a price or an approval hard to read.</dd></div>
+      <div><dt>Windows that do not exist yet</dt><dd>The AI writes new ones, like the fish or the newspaper, and feeds them live prices.</dd></div>
+      <div><dt>What it does</dt><dd>Strategies, alerts and standing rules in your words. Orders from a window the AI wrote always ask you first.</dd></div>
+    </dl>
+    <p class="note">Real pictures and recordings of the app with live prices and paper money, taken on 31 December 2026. We made these views and the short chats in them for this page. We tried the text that comes with each one in the app with several AI models. They come close, but never make exactly the same screen. The list of workspaces, the top bar and the chat stay in place, in your colors.</p>
+  </div>
+</section>
+
+<section id="desks">
+  <div class="wrap">
+    <div class="head"><h2>Say what you need and it builds the screen</h2><p>Give it work that used to need an analyst. The AI reads, tests, trades and draws the screen for it. Pick a sentence and watch.</p></div>
+    <div id="asks"></div>
+    <div id="win" data-look="arb">
+      <div id="win-bar"><i></i><i></i><i></i><span>Paper money</span><button id="win-halt" type="button">Halt trading</button></div>
+      <div id="win-body">
+        <div id="win-board">
+          <article id="w-chart"><h4></h4><canvas id="win-chart" role="img" aria-label="Price chart inside the app"></canvas></article>
+          <article id="w-a"><h4></h4><div></div></article>
+          <article id="w-b"><h4></h4><div></div></article>
+        </div>
+        <div id="win-side"><div id="win-chat"></div><form id="win-form"><input id="win-input" type="text" autocomplete="off" aria-label="Ask for a screen" placeholder="Ask for another one"><button type="submit">Send</button></form></div>
+      </div>
+    </div>
+    <p class="note">Sample screens with made-up numbers and posts. Posts, company results and wallet history come from connectors that you add. The amber, block and rocket ones are remakes of ones the AI built in the film below.</p>
+  </div>
+</section>
+
+<section id="harness" class="dark">
+  <div class="wrap">
+    <div class="head"><h2>Like Claude Code, but for trading</h2><p>An AI model can only think. A harness is what surrounds it: the eyes, hands, rules and memory it needs to do a job. This one is made for markets, and any AI fits inside.</p></div>
+    <div id="hx">
+      <div><h3>Pick any AI</h3><div id="hx-ais"></div></div>
+      <div id="hx-box"><i id="hx-mouth"></i><h3><svg><use href="#i-logo"/></svg>CCXT App</h3><ol id="hx-steps"></ol></div>
+      <div id="hx-slip"><p><b id="hx-who">Claude</b> “SOL looks cheap. Maybe buy some?”</p><dl></dl><p id="hx-state"></p></div>
+      <svg id="hx-cables" aria-hidden="true"></svg>
+    </div>
+    <div id="versus">
+      <h3>Why not a general agent?</h3>
+      <p>Agents such as Hermes are good at running a computer: files, a command line, a browser. You could teach one to trade. Here that part is already built.</p>
+      <table><thead><tr><th></th><th>General agent</th><th>CCXT App</th></tr></thead><tbody>
+        <tr><th>Exchanges</th><td>Add a connector for each, or let it write scripts</td><td>Over 100, connected through CCXT</td></tr>
+        <tr><th>Asks you before</th><td>Risky computer commands</td><td>Real orders, until you set limits and let it run</td></tr>
+        <tr><th>Tests an idea</th><td>With a backtest you build first</td><td>On candles and recorded order books, with a final test held back</td></tr>
+        <tr><th>Shows you</th><td>Mostly a chat</td><td>Live charts that you both draw on</td></tr>
+        <tr><th>While you sleep</th><td>Runs scheduled tasks</td><td>Runs strategies as code at no AI cost, and wakes the AI when something happens</td></tr>
+      </tbody></table>
+      <p class="note">Based on the <a href="https://hermesagent.com/docs/reference/tools-reference">built-in tools Hermes lists in its docs</a> on December 30, 2026. Add-ons can change this. The idea on the order slip above is an example, not advice.</p>
+    </div>
+  </div>
+</section>
+
+<section id="ways">
+  <div class="wrap">
+    <div class="head"><h2>Say it in words, or read the code</h2><p>New to trading? Describe what you want and approve what it does. Technical? Every strategy is plain JavaScript that you can open and read. Touch a phrase to see the lines behind it.</p></div>
+    <div id="pair">
+      <div class="words"><blockquote><button type="button" data-k="line">Watch the line I drew</button> under Bitcoin. <button type="button" data-k="drop">If the price drops onto it,</button> <button type="button" data-k="buy">buy $25.</button> <button type="button" data-k="stop">Sell if it falls 1%,</button> <button type="button" data-k="gain">or gains 2%.</button> <button type="button" data-k="once">Only once.</button></blockquote><p>Will do, <button type="button" data-k="paper">on your paper account.</button> I will tell you when it happens.</p></div>
+      <pre class="code" aria-label="The same strategy as code"><code><span>function onTick (ctx) {</span><span data-k="line">  const line = ctx.drawings.find(d =&gt; d.id === ctx.params.line);
+  const { last } = ctx.data.btc;</span><span data-k="once">  if (!line || ctx.state.done)
+    return { metrics: { signal: 'idle' } };</span><span data-k="drop">  const level = line.lines.line;
+  if (last &gt; level)
+    return { metrics: { signal: 'waiting', level } };</span><span data-k="once">  ctx.state.done = true;</span><span>  return {
+    metrics: { signal: 'bought', level },
+    orders: [{</span><span data-k="paper">      account: 'Paper OKX', symbol: 'BTC/USDT',</span><span data-k="buy">      side: 'buy', type: 'market', amount: 25 / last,</span><span data-k="stop">      stopLoss: { triggerPrice: last * 0.99 },</span><span data-k="gain">      takeProfit: { triggerPrice: last * 1.02 },</span><span>      reason: 'price touched your line',
+    }],
+  };
+}</span></code></pre>
+    </div>
+    <div class="facts">
+      <p><b>The AI writes it, then steps back.</b> The code checks the market every few seconds by itself, and uses no AI credits while it does.</p>
+      <p><b>It reads your drawings.</b> Move the line and the strategy follows it.</p>
+      <p><b>It cannot reach further.</b> Strategies run in a sandbox with no network, no files and no keys.</p>
+    </div>
+  </div>
+</section>
+
+<section id="real" class="dark">
+  <div class="wrap">
+    <div class="head"><h2>The real app, with a real AI</h2><p>Three minutes, unscripted. Live prices, and orders on an exchange demo account. The waiting is sped up.</p></div>
+    <div class="film"><video id="film" src="media/film.mp4" poster="media/film.jpg" preload="none" playsinline muted></video><button id="film-play" type="button" ><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>Play the film, 3:18</span></button></div>
+  </div>
+</section>
+
+<section id="connect">
+  <div class="wrap">
+    <div class="head"><h2>Plug in anything that speaks MCP</h2><p>MCP is the common plug for AI tools. Each source you connect is something more the AI can read, show on your screen, or act on. Try the switches.</p></div>
+    <div id="patch"><div id="jacks"></div><p id="rule"></p><svg id="cables" aria-hidden="true"></svg></div>
+  </div>
+</section>
+
+<section id="venues" class="dark">
+  <div class="wrap">
+    <div class="head"><h2><span id="venue-n">111</span> places to trade, one app</h2><p>Powered by CCXT, the open-source library that trading software has connected to exchanges with for years. Pick a market type to see who offers it.</p></div>
+    <div id="kinds" class="chips"></div>
+    <p id="kind-note" aria-live="polite"></p>
+    <ul id="wall"></ul>
+    <button id="wall-all" class="btn line" type="button">Show all 111</button>
+    <p class="note">Listed from CCXT 4.5.99. What an exchange offers also depends on your country and account. Market, limit, stop, take-profit and trailing orders appear wherever the exchange supports them.</p>
+  </div>
+</section>
+
+<section id="lab">
+  <div class="wrap">
+    <div class="head"><h2>It tries forty ideas before it risks a dollar</h2><p>Let the AI write a strategy, test it, change it and test it again. It learns on one part of the past. The newest part stays locked for one final test, so a lucky guess gets caught.</p></div>
+    <div class="bench"><canvas id="lab-chart" role="img" aria-label="Forty backtest curves, with the best one tested on prices held back"></canvas>
+      <div class="read"><dl><div><dt>Tries</dt><dd id="lab-n">0</dd></div><div><dt>Best, on prices it studied</dt><dd id="lab-seen">–</dd></div><div><dt>Then, on prices it never saw</dt><dd id="lab-real">–</dd></div></dl>
+        <p id="lab-log" aria-live="polite">Forty strategies, one market.</p>
+        <div class="row"><button id="lab-go" class="btn light" type="button">Run 40 tries</button><button id="lab-new" class="btn line" type="button">New market</button></div></div></div>
+    <p class="note">This runs in your browser: made-up prices, real arithmetic, fees included. Dotted line: just holding.</p>
+    <ol class="steps">
+      <li><b>Candles</b><span>Years of history in seconds</span></li>
+      <li><b>Recorded order books</b><span>Real depth, delay and queue</span></li>
+      <li><b>Paper money</b><span>Live prices, nothing at stake</span></li>
+      <li><b>Exchange sandbox</b><span>Real orders, play money</span></li>
+      <li><b>Live</b><span>Your money, your limits</span></li>
+    </ol>
+    <p class="after">The same strategy code runs at every step. You decide when it moves up.</p>
+  </div>
+</section>
+
+<section id="phone">
+  <div class="wrap">
+    <div class="head"><h2>Leave it running and steer from your phone</h2><p>Your computer does the work. Your phone shows the same screen, live in both directions. Drag the orange line on either screen, or answer the order.</p></div>
+    <div id="hosts" class="chips"><button type="button" data-host="mac" aria-pressed="true" data-note="Strategies run while the app is open and the computer is awake.">On your computer</button><button type="button" data-host="server" aria-pressed="false" data-note="Coming soon: the same app on a small server that you rent, so it runs with your laptop closed.">On your own server <em>soon</em></button></div>
+    <div id="rig" data-host="mac">
+      <div id="mac"><div class="screen">
+        <div class="bar"><b>BTC/USDT</b><span data-state></span></div>
+        <canvas id="mac-chart" tabindex="0" role="slider" aria-label="Your line, on the computer" aria-valuemin="47190" aria-valuemax="48860" aria-valuenow="47860"></canvas>
+        <table><tbody><tr><td>Buy 0.0005 BTC</td><td>$24.10</td><td><b data-order></b></td></tr><tr><td>Your line</td><td>$<span data-level></span></td><td>In sync</td></tr></tbody></table>
+      </div><div class="foot"></div></div>
+      <div id="link"><i></i><p>Encrypted end to end</p></div>
+      <div id="cell"><div class="screen">
+        <div class="bar"><b>Bitcoin</b><button id="phone-halt" type="button">Halt</button></div>
+        <canvas id="phone-chart" tabindex="0" role="slider" aria-label="Your line, on the phone" aria-valuemin="47190" aria-valuemax="48860" aria-valuenow="47860"></canvas>
+        <div id="ask-card"><p><b>Buy 0.0005 BTC for $24.10?</b> Stop at your line, $<span data-level></span>.</p><div><button id="ask-no" type="button">Decline</button><button id="ask-yes" type="button">Approve</button></div></div>
+        <div id="ask-done" hidden><p></p><button id="ask-again" type="button">Show another</button></div>
+      </div></div>
+    </div>
+    <p class="note" id="host-note">Strategies run while the app is open and the computer is awake.</p>
+    <div class="facts">
+      <p><b>Pair with one scan.</b> Point your phone at the code on your screen. The two connect directly whenever your network allows it, and always encrypted.</p>
+      <p><b>It asks first.</b> On a real account every AI order waits for you, up to $25 each, until you raise the limit or switch it to automatic.</p>
+      <p><b>One button stops it all.</b> Halt ends every strategy and cancels open orders. The AI can press it too, but only you can resume.</p>
+    </div>
+  </div>
+</section>
+
+<section id="privacy">
+  <div class="wrap">
+    <div class="head"><h2>Your keys stay on your side</h2><p>They are locked on your computer, and your strategies run there too. There is no CCXT server in the middle and no account with us. Choose who does the thinking, and see what goes out.</p></div>
+    <div id="models" class="chips"></div>
+    <p id="model-note" aria-live="polite"></p>
+  </div>
+  <div id="map" data-ai="in">
+    <svg id="map-lines" aria-hidden="true"></svg>
+    <div id="zone-in"><h3>Your computer</h3>
+      <div class="node" id="key-node"><b>Your exchange keys</b><span>Locked by your system’s keychain</span></div>
+      <div class="node" id="app-node"><svg><use href="#i-logo"/></svg><b>CCXT App</b><span>Charts, strategies, recordings, limits</span></div>
+      <div class="node" id="ai-node"><b></b><span></span></div>
+    </div>
+    <div id="zone-out"><h3>Outside</h3>
+      <div class="node" id="ex-node"><b>Exchanges</b><span>Get orders signed on your computer</span></div>
+      <div class="node" id="ph-node"><b>Your phone</b><span>Gets the screen, never the keys</span></div>
+    </div>
+  </div>
+  <div class="wrap under">
+    <div><h3>What leaves your computer</h3><ul id="leaves"></ul><p class="note">Prices, news and update checks are fetched from the web. The app sends one anonymous count a day only if you say yes at the first start.</p></div>
+    <div><h3>Open source, so you can check</h3><p>MIT licensed. Read how keys are stored, change it, or build it yourself. The AI never sees a key, and the app has no function to withdraw.</p><a class="btn light" href="https://github.com/ccxt/ccxt"><svg><use href="#i-git"/></svg>Read the code</a></div>
+  </div>
+</section>
+
+<section id="download" class="dark">
+  <div class="wrap">
+    <h2>Build your own trading app</h2>
+    <p>Free and open source. It starts on paper money, so you can try all of it before any money is involved.</p>
+    <div class="gets" id="get">
+      <button type="button" data-get="mac"><svg><use href="#i-apple"/></svg><span><b>Mac</b>Apple silicon</span></button>
+      <button type="button" data-get="win"><svg><use href="#i-win"/></svg><span><b>Windows</b>64-bit</span></button>
+      <button type="button" data-get="linux"><svg><use href="#i-linux"/></svg><span><b>Linux</b>Ubuntu, Debian and others</span></button>
+      <button type="button" data-get="ios"><svg><use href="#i-apple"/></svg><span><b>App Store</b>iPhone, pairs with your computer</span></button>
+      <button type="button" data-get="android"><svg><use href="#i-play"/></svg><span><b>Google Play</b>Android, pairs with your computer</span></button>
+    </div>
+    <div class="duo" aria-hidden="true"><div class="cursor"><svg><use href="#i-arrow"/></svg><b>You</b></div><div class="cursor bot"><svg><use href="#i-arrow"/></svg><b>AI</b></div></div>
+  </div>
+</section>
+</main>
+
+<footer class="dark"><div class="wrap">
+  <a class="logo" href="#top"><svg><use href="#i-logo"/></svg>CCXT App</a>
+  <nav aria-label="Footer"><a href="https://github.com/ccxt/ccxt">GitHub</a><a href="https://docs.ccxt.com">CCXT docs</a><a href="https://github.com/ccxt/ccxt/issues">Report a problem</a></nav>
+  <p>Trading can lose money, and an AI can be wrong. Backtests do not predict results. Nothing on this page is financial advice.</p>
+</div></footer>
+
+<dialog id="gal-box" aria-labelledby="gal-title">
+  <div id="gal-stage"></div>
+  <div id="gal-info">
+    <div><p id="gal-use"></p><h2 id="gal-title"></h2><p id="gal-text"></p></div>
+    <div><p id="gal-ask" tabindex="0" role="region" aria-label="Text to paste in the app"></p><small>Paste this in the app. Your AI builds its own version, so yours will look a little different.</small>
+      <div class="row"><button class="btn light" id="gal-copy" type="button">Copy the text</button><button class="btn line" id="gal-prev" type="button" aria-label="Previous view">←</button><button class="btn line" id="gal-fwd" type="button" aria-label="Next view">→</button><button class="btn line" id="gal-close" type="button">Close</button></div></div>
+  </div>
+  <div id="gal-strip"></div>
+</dialog>
+<dialog id="soon" aria-labelledby="soon-t"><h2 id="soon-t"></h2><div id="soon-b"></div><div class="row"><a class="btn" id="soon-get" href="#download">Download</a><a class="btn line" id="soon-alt" href="#download" hidden>Download</a><button class="btn line" type="button">Close</button></div></dialog>
+<script type="module" src="js/hero.js"></script>
+<script type="module" src="js/gallery.js"></script>
+<script type="module" src="js/harness.js"></script>
+<script type="module" src="js/desks.js"></script>
+<script type="module" src="js/lab.js"></script>
+<script type="module" src="js/devices.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
