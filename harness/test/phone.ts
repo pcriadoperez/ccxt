@@ -239,6 +239,20 @@ await step('the list of workspaces, settings and halting', async () => {
   await desktop.getByRole('button', { name: /Trading is halted/ }).click();
   await phone.getByRole('button', { name: 'Halt trading' }).waitFor();
 });
+await step('the computer says next to the phones that it may fall asleep, and can be told to stay awake', async () => {
+  const awake = () => app.evaluate(({ powerSaveBlocker }) => [0, 1, 2, 3].some((i) => powerSaveBlocker.isStarted(i)));
+  assert.equal(await awake(), true);
+  await call('saveRunning', { awake: false });
+  await desktop.getByRole('button', { name: 'Settings', exact: true }).click();
+  await desktop.locator('.settings nav').getByRole('button', { name: 'Phone' }).click();
+  await desktop.getByText('This computer may fall asleep').waitFor();
+  assert.equal(await awake(), false, 'off is off, also with a phone connected');
+  await shot('9-sleep');
+  await desktop.getByRole('button', { name: 'Keep it awake' }).click();
+  await desktop.getByText('This computer may fall asleep').waitFor({ state: 'detached' });
+  assert.equal(await awake(), true);
+  await desktop.locator('.settings nav').getByRole('button', { name: 'Close' }).click();
+});
 await step('a removed phone goes back to the start', async () => {
   await call('phoneRemove', { id: pipe.id });
   await phone.getByText('not connected to that computer any more').waitFor();

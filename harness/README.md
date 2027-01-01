@@ -140,7 +140,7 @@ npm run test:ios     # the iPhone app in the simulator, connected to a real engi
 ## Limits to know about
 
 - The phone app holds one computer at a time, and gets no alerts while it is closed. Use Telegram for those.
-- A computer that sleeps cannot be reached. While a phone is paired the app keeps it awake, which you can turn off, but a closed laptop lid may still put it to sleep.
+- A computer that sleeps cannot be reached. The app keeps it awake while it is open, unless you turn that off, but a closed laptop lid may still put it to sleep.
 - OKX accounts from Europe are the exchange `myokx`, and trade USDC or EUR markets rather than USDT. Their contracts are X-Perps such as `BTC/USD:USD-310404`: they pay funding, settle in USD and allow up to 10x for private customers. A paper account needs USD to trade them. OKX only offers them to accounts it has approved for contracts. Placing one on a real or demo account is untested.
 - Candle backtests rebuild order books from closes, so they say little about arbitrage and market making. Use recordings for those.
 - Recordings start when you start them, and have gaps while the app is closed or the computer sleeps. They hold the best 20 price levels unless the AI asks for up to 50. The files follow [docs/recording-format.md](docs/recording-format.md), so data from other sources can be replayed too.
@@ -151,6 +151,6 @@ npm run test:ios     # the iPhone app in the simulator, connected to a real engi
 - On a Mac, a build without an Apple Developer ID counts as a new app after each update, so macOS asks for the password once. Choose Always Allow.
 - The journal uses average cost for each trader, so its split can differ from an exchange that uses first in, first out. Coins you sent in or held before have no known cost: selling them is listed as missing, not counted as profit.
 - Some sites, such as Twitch and many news pages, refuse to be shown inside another app. Allowing them does not change that.
-- When the app restarts, strategies stay stopped until you start them, unless you turn on Settings, General, Start running strategies again. The same page can keep the computer awake while a strategy runs. A closed laptop lid still puts it to sleep.
+- When the app restarts, strategies stay stopped until you start them, unless you turn on Settings, General, Start running strategies again. The app keeps the computer awake while it is open, also with its window closed; Settings, General, Keep the computer awake turns that off. A closed laptop lid still puts it to sleep.
 - OKX includes open profit in its balances, and the app takes it out so that it counts once. Other exchanges that do the same show open profit twice in the value of the account.
 - Two-exchange arbitrage needs money already on both exchanges. The app does not move funds.

@@ -31,7 +31,7 @@ export function readPairText(text: string) {
 export interface PairedPhone { id: string; name: string; added: number; lastSeen: number }
 
 /** Saved with the settings. The key of this computer is a secret and lives in the vault. */
-export interface RemoteSettings { phones: PairedPhone[]; keepAwake: boolean }
+export interface RemoteSettings { phones: PairedPhone[] }
 
 export interface PhonesView {
   status: 'off' | 'starting' | 'ready' | 'problem';

@@ -96,7 +96,7 @@ export class Remote {
   }
 
   private save(change: Partial<RemoteSettings>) {
-    this.hooks.save({ keepAwake: true, phones: [], ...this.hooks.settings(), ...change });
+    this.hooks.save({ phones: [], ...this.hooks.settings(), ...change });
   }
 
   view(): PhonesView {
@@ -166,10 +166,6 @@ export class Remote {
     this.hangUp(id, 'unknown');
     if (!this.paired().length && !this.pairing) void this.stop();
     this.hooks.changed();
-  }
-
-  keepAwake(on: boolean) {
-    this.save({ keepAwake: on });
   }
 
   private isReachable() {

@@ -64,7 +64,6 @@ test('a phone pairs once with the code, and comes back without it', async () => 
   assert.equal(c.engine.settings.remote!.phones[0].name, "Pablo's iPhone");
   assert.equal(c.engine.remote.view().pairing, undefined, 'the code is gone after one use');
   assert.ok(c.events.some(([e, x]) => e === 'notice' && /is now connected/.test(x.title)));
-  assert.ok(c.events.some(([e, x]) => e === 'awake' && x === true));
 
   const thief = await phone(undefined, 'Thief');
   await assert.rejects(thief.link.pair(text));

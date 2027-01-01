@@ -35,7 +35,7 @@ export function Phones() {
         </div>
       ) : <button className="primary" disabled={busy} onClick={() => void run(() => call('phonePair'))}>{busy ? 'Making a code' : list.length ? 'Connect another phone' : 'Connect a phone'}</button>}
       {(error || phones.error) && <p className="error">{error || phones.error}</p>}
-      {list.length > 0 && <label className="check"><input type="checkbox" checked={settings.remote!.keepAwake} onChange={(e) => void call('phoneKeepAwake', { on: e.target.checked })} /><span>Keep this computer awake<small>So your phone can reach it. The screen can still turn off. Closing a laptop puts it to sleep anyway.</small></span></label>}
+      {settings.keepAwake === false && <div className="item"><div><b>This computer may fall asleep</b><small>You turned off keeping it awake. Your phone cannot reach a sleeping computer.</small></div><span className="grow" /><button onClick={() => void run(() => call('saveRunning', { awake: true }))}>Keep it awake</button></div>}
     </>
   );
 }

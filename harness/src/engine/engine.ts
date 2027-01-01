@@ -164,7 +164,6 @@ export class Engine {
       save: (next) => {
         this.settings.remote = next;
         this.saveSettings();
-        this.sayAwake();
       },
       key: () => this.secrets.remote?.key,
       saveKey: (key) => {
@@ -177,7 +176,6 @@ export class Engine {
       notice: (...a) => this.notice(...a),
       changed: () => this.dirty.add('phones'),
     });
-    this.sayAwake();
     this.hooks = new Hooks(this.store, {
       accounts: () => this.orders?.views() ?? [],
       orders: () => this.orders.records,
@@ -871,11 +869,6 @@ export class Engine {
     return text;
   }
 
-  /** With a phone paired, an idle computer that falls asleep would cut it off. */
-  private sayAwake() {
-    this.emit('awake', Boolean(this.settings.remote?.phones.length && this.settings.remote.keepAwake));
-  }
-
   private recordEquity() {
     const views = this.orders.views();
     if (!views.length || views.some((v) => v.error || !v.dayStartUsd)) return; // a missing account would look like a loss
@@ -1229,7 +1222,6 @@ export class Engine {
     phonePair: () => this.remote.pair(),
     phonePairStop: () => this.remote.stopPairing(),
     phoneRemove: ({ id }) => this.remote.remove(String(id)),
-    phoneKeepAwake: ({ on }) => this.remote.keepAwake(Boolean(on)),
     testTelegram: () => this.telegram.test(),
     removeTelegram: () => {
       this.telegram.stop();
