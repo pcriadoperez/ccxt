@@ -1,5 +1,5 @@
 import { Dict, List } from '../base/types.js';
-import { Exchange as _Exchange } from '../base/Exchange.js';
+import { MexcExchange as _Exchange } from '../base/exchanges/MexcExchange.js';
 declare abstract class Exchange extends _Exchange {
     spotPublicGetAnnouncements(params?: {}): Promise<Dict>;
     spotPublicGetPing(params?: {}): Promise<Dict>;
@@ -108,6 +108,7 @@ declare abstract class Exchange extends _Exchange {
     contractPublicGetDepthCommitsSymbolLimit(params?: {}): Promise<Dict>;
     contractPublicGetIndexPriceSymbol(params?: {}): Promise<Dict>;
     contractPublicGetFairPriceSymbol(params?: {}): Promise<Dict>;
+    contractPublicGetFundingRate(params?: {}): Promise<Dict>;
     contractPublicGetFundingRateSymbol(params?: {}): Promise<Dict>;
     contractPublicGetKlineSymbol(params?: {}): Promise<Dict>;
     contractPublicGetKlineIndexPriceSymbol(params?: {}): Promise<Dict>;
