@@ -8,6 +8,7 @@ import { Chart } from './chartwidget';
 import { LineChart, type Line } from './charts';
 import { ago, amount, clock, decimals, Markdown, price, signed, tone, usd, venue, words } from './format';
 import { Journal } from './journal';
+import { phone } from './phone';
 import { Recordings, Replay } from './recordings';
 import { call, listen, onMetric, useAction, useApp, useFeed, usePoll } from './store';
 import { lookVars, useTheme } from './theme';
@@ -244,9 +245,10 @@ const VERDICTS = { holds: 'Passed', weak: 'Weak spots', luck: 'Could be luck', u
 function Stress({ s }: { s: StrategyView }) {
   const { run, error, busy } = useAction();
   const r = s.stress;
+  if (phone && !r) return null;
   return (
     <section className="backtest">
-      <div className="bar"><h4 className="grow">Was it luck?{r && r.version !== s.version && ' (an older version of the code)'}</h4><button disabled={busy} onClick={() => run(() => call('strategyStress', { id: s.id }))}>{busy ? 'Testing…' : r ? 'Test again' : 'Stress test'}</button></div>
+      <div className="bar"><h4 className="grow">Was it luck?{r && r.version !== s.version && ' (an older version of the code)'}</h4>{!phone && <button disabled={busy} onClick={() => run(() => call('strategyStress', { id: s.id }))}>{busy ? 'Testing…' : r ? 'Test again' : 'Stress test'}</button>}</div>
       {!r && !busy && <p className="muted">Runs it again with random timing, higher costs, nearby settings and an earlier period.</p>}
       {error && <p className="error">{error}</p>}
       {r && (
@@ -412,15 +414,19 @@ function Watches({ deskId }: Props) {
 function Panel({ props, deskId }: Props) {
   const { panels, settings } = useApp();
   const panel = panels.find((p) => p.id === props.id);
+  // A phone never gets panelAccess, so its panels stay sealed: it has nothing like PanelNetwork to hold them to the rules.
   const web = reach(settings.panelAccess, panel);
   // A change of what it may reach loads it again, under the new rules.
   const rules = web.all ? 'all' : web.sites.join(' ');
   const frame = useRef<HTMLIFrameElement>(null);
   const [problem, setProblem] = useState<string>();
+  const [blocked, setBlocked] = useState(false);
+  const away = Boolean(phone && (blocked || panel?.sites?.length));
   const theme = useTheme();
   const version = panel?.version;
   useEffect(() => {
     setProblem(undefined);
+    setBlocked(false);
     const stops: (() => void)[] = [];
     const seen = new Set<string>();
     const send = (m: unknown) => frame.current?.contentWindow?.postMessage(m, '*');
@@ -428,7 +434,8 @@ function Panel({ props, deskId }: Props) {
       if (!frame.current || e.source !== frame.current.contentWindow) return;
       const m = e.data ?? {};
       if (m.type === 'ready') send({ type: 'theme', theme: document.documentElement.dataset.theme, vars: lookVars() });
-      if (m.type === 'error') setProblem(String(m.text).slice(0, 200));
+      if (m.type === 'blocked' && phone) setBlocked(true); // nothing for the AI to fix
+      else if (m.type === 'blocked' || m.type === 'error') setProblem(String(m.text).slice(0, 200));
       if (m.type === 'subscribe' && typeof m.topic === 'string' && !seen.has(m.topic) && seen.size < 40) {
         seen.add(m.topic);
         stops.push(listen(m.topic, (value) => send({ type: 'data', topic: m.topic, value })));
@@ -452,7 +459,8 @@ function Panel({ props, deskId }: Props) {
   if (!panel) return <Empty>This panel was removed.</Empty>;
   return (
     <div className="column fill">
-      <iframe ref={frame} key={`${version} ${rules}`} className="grow" title={panel.title} sandbox={isOpen(web) ? 'allow-scripts allow-same-origin allow-forms' : 'allow-scripts'} allow={isOpen(web) ? 'autoplay; encrypted-media' : undefined} src={`panel://${panel.id}/?v=${version}`} />
+      <iframe ref={frame} key={`${version} ${rules}`} className="grow" title={panel.title} sandbox={isOpen(web) ? 'allow-scripts allow-same-origin allow-forms' : 'allow-scripts'} allow={isOpen(web) ? 'autoplay; encrypted-media' : undefined} src={`${phone?.panels ? phone.panels + panel.id : `panel://${panel.id}/`}?v=${version}`} />
+      {away && <p className="foot" style={{ padding: '0 12px 8px' }}>Part of this panel comes from a website. That part shows only on the computer.</p>}
       {problem && <p className="error">{problem} <button className="link" onClick={() => void call('chat', { deskId, text: `The panel "${panel.title}" (${panel.id}) shows this error: ${problem}. Please fix it.` })}>Ask the AI to fix it</button></p>}
     </div>
   );

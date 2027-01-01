@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { JournalSplit, JournalView } from '../shared/journal';
 import { LineChart, type Line } from './charts';
 import { price, tone, usd } from './format';
+import { phone } from './phone';
 import { call, useAction, useApp, usePoll } from './store';
 
 const PERIODS: [number, string][] = [[1, '24 h'], [7, '7 days'], [30, '30 days'], [90, '90 days'], [365, '1 year']];
@@ -52,7 +53,7 @@ export function Journal({ props = {} }: { props?: Record<string, any> }) {
         <details className="missing" open={v.missing.length < 3}>
           <summary>What is not included</summary>
           <ul>{v.missing.map((m) => <li key={m}>{m}</li>)}</ul>
-          {older.length > 0 && <button disabled={reading} onClick={() => run(async () => { await Promise.all(older.map((a) => call('journalRead', { id: a.id, days }))); setRound((n) => n + 1); })}>Read older trades</button>}
+          {older.length > 0 && !phone && <button disabled={reading} onClick={() => run(async () => { await Promise.all(older.map((a) => call('journalRead', { id: a.id, days }))); setRound((n) => n + 1); })}>Read older trades</button>}
           {failed && <p className="error">{failed}</p>}
         </details>
       )}

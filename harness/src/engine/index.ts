@@ -1,18 +1,12 @@
 import { Engine } from './engine';
+import { clean, learn } from './redact';
 
 /** Entry point of the engine process. Speaks { id, method, args } in and { id, result | error } or { event, payload } out. */
 const parent = (process as any).parentPort;
 const post = (message: unknown) => parent.postMessage(message);
 let engine: Engine | undefined;
 
-const redact = (text: string, secrets: string[]) => secrets.reduce((t, s) => t.split(s).join('[hidden]'), text);
-let hidden: string[] = [];
-const learn = (value: unknown) => {
-  if (value && typeof value === 'object') for (const v of Object.values(value)) typeof v === 'string' ? v.length > 6 && hidden.push(v) : learn(v);
-};
-
-/** Some exchanges repeat the signed request in an error. Nothing leaves this process with a key in it. */
-const send = (message: unknown) => post(hidden.length ? JSON.parse(redact(JSON.stringify(message), hidden.map((h) => JSON.stringify(h).slice(1, -1)))) : message);
+const send = (message: unknown) => post(clean(message));
 
 parent.on('message', async ({ data }: any) => {
   if (data.start) {

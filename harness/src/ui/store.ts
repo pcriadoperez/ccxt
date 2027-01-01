@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { UpdateState } from '../shared/release';
 import type { Snapshot } from '../shared/types';
+import type { LinkState } from '../phone/link';
 import { lookAt } from './look-at';
 
 declare global {
@@ -15,6 +16,17 @@ declare global {
       picture?(area: { x: number; y: number; width: number; height: number }): Promise<string | undefined>;
       openData(what?: string): Promise<void>;
       on(listener: (event: string, payload: any) => void): void;
+      /** Only in the phone app. */
+      phone?: {
+        /** Where Android serves panels from: it has no addresses of our own making. */
+        panels?: string;
+        state(): LinkState;
+        watch(watcher: (state: LinkState) => void): () => void;
+        /** Opens the camera. Empty when the user closes it. */
+        scan(): Promise<string>;
+        pair(text: string): Promise<void>;
+        forget(): void;
+      };
     };
   }
 }
@@ -54,13 +66,13 @@ export const call = async (method: string, args?: unknown) => {
 export async function load() {
   for (let i = 0; ; i++) {
     try {
-      const snapshot: Snapshot = await call('snapshot');
-      state = { ...snapshot, drafts: {} };
+      const snapshot: Snapshot & Partial<State> = await call('snapshot');
+      state = { ...snapshot, drafts: snapshot.drafts ?? {} };
       watchers.forEach((w) => w());
       for (const topic of feeds.keys()) void call('subscribe', { topic });
       return;
     } catch (e) {
-      if (i > 50) throw e;
+      if (i > 50 || window.harness.phone) throw e; // a phone tries again when it is connected
       await new Promise((r) => setTimeout(r, 200));
     }
   }
@@ -68,7 +80,7 @@ export async function load() {
 
 window.harness.on((event, payload) => {
   if (event === 'update') return void window.dispatchEvent(new CustomEvent('update', { detail: payload }));
-  if (event === 'ready') return void (state && load()); // the engine restarted
+  if (event === 'ready') return void ((state || window.harness.phone) && load().catch(() => {})); // the engine restarted, or the phone reached it
   if (event === 'data') {
     const feed = feeds.get(payload.topic);
     if (feed) {

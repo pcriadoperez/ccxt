@@ -1,3 +1,11 @@
 node_modules/
 dist/
 release/
+ios/build/
+ios/App/Assets.xcassets/AppIcon.appiconset/icon.png
+xcuserdata/
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties

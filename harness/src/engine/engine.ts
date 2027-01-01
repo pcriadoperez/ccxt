@@ -26,6 +26,7 @@ import { lossText } from './lossstop';
 import { Orders } from './orders';
 import { accountProxy, ccxtRoute, checkProxy, proxyUrl, routeOther } from './proxy';
 import { Recorder } from './recorder';
+import { Remote } from './remote';
 import { Store, uid } from './store';
 import { Strategies } from './strategies';
 import { Telegram } from './telegram';
@@ -55,6 +56,8 @@ export class Engine {
   readonly news: News;
   readonly mcp: Mcp;
   readonly telegram: Telegram;
+  readonly remote: Remote;
+  private readonly emit: Emit;
   readonly memory: Memory;
   readonly guard: Guard;
   readonly hooks: Hooks;
@@ -98,7 +101,11 @@ export class Engine {
   private startTimer: NodeJS.Timeout;
   private beat: { last: number; ping: number; equity?: number };
 
-  constructor(dir: string, private secrets: Secrets, private playbookDir: string, private emit: Emit, options: { custom?: string; limits?: 'vault' | 'file' | 'locked' } = {}) {
+  constructor(dir: string, private secrets: Secrets, private playbookDir: string, emit: Emit, options: { custom?: string; limits?: 'vault' | 'file' | 'locked' } = {}) {
+    this.emit = (event, payload) => {
+      emit(event, payload);
+      this.remote?.event(event, payload);
+    };
     this.store = new Store(dir);
     this.limitsIn = options.limits ?? 'file';
     this.settings = this.openSettings(this.store.read<any>('settings.json', {
@@ -151,6 +158,23 @@ export class Engine {
       token: () => this.secrets.telegram?.token,
       decide: (id, ok) => this.decide(id, ok, ok ? 'Approved by you on Telegram.' : 'Declined by you on Telegram.'),
       changed: () => this.dirty.add('telegram'),
+    });
+    this.remote = new Remote({
+      settings: () => this.settings.remote,
+      save: (next) => {
+        this.settings.remote = next;
+        this.saveSettings();
+      },
+      key: () => this.secrets.remote?.key,
+      saveKey: (key) => {
+        this.secrets.remote = { key };
+        this.emit('vault', { name: 'remote', values: { key } });
+      },
+      snapshot: () => this.snapshot(),
+      call: (method, args: any) => (method === 'decide' ? this.decide(args.id, Boolean(args.ok), args.ok ? 'Approved on your phone.' : 'Declined on your phone.') : this.rpc[method](args)),
+      panel: (desk, method, args) => this.panel(desk, method, args),
+      notice: (...a) => this.notice(...a),
+      changed: () => this.dirty.add('phones'),
     });
     this.hooks = new Hooks(this.store, {
       accounts: () => this.orders?.views() ?? [],
@@ -886,6 +910,7 @@ export class Engine {
       case 'news': return this.news.items.slice(0, 100);
       case 'mcp': return this.mcp.views();
       case 'telegram': return this.telegram.view;
+      case 'phones': return this.remote.view();
       case 'settings': return this.settings;
       case 'approvals': return [...this.approvals.values()].map((a) => a.approval);
       case 'playbooks': return this.playbooks();
@@ -909,7 +934,7 @@ export class Engine {
     return {
       settings: this.settings, desks: this.deskViews(), accounts: this.orders.views(), strategies: [...this.strategies.views.values()], watches: this.watches.all,
       approvals: [...this.approvals.values()].map((a) => a.approval), notices: this.notices, orders: this.orders.records.slice(-200), news: this.news.items.slice(0, 100),
-      mcp: this.mcp.views(), telegram: this.telegram.view, panels: [...this.custom.panels.values()], custom: this.custom.view(), limitsAsk: this.limitsAsk() ?? null, playbooks: this.playbooks(), memory: this.memory.view(), hooks: [...this.hooks.views.values()], equity: this.equity, recordings: this.recordings(), countsUsage: this.usage.available,
+      mcp: this.mcp.views(), telegram: this.telegram.view, phones: this.remote.view(), panels: [...this.custom.panels.values()], custom: this.custom.view(), limitsAsk: this.limitsAsk() ?? null, playbooks: this.playbooks(), memory: this.memory.view(), hooks: [...this.hooks.views.values()], equity: this.equity, recordings: this.recordings(), countsUsage: this.usage.available,
     };
   }
 
@@ -1194,6 +1219,9 @@ export class Engine {
       } else if (old) this.settings.telegram = { ...old, alerts: Boolean(alerts ?? old.alerts), approvals: Boolean(approvals ?? old.approvals) };
       this.saveSettings();
     },
+    phonePair: () => this.remote.pair(),
+    phonePairStop: () => this.remote.stopPairing(),
+    phoneRemove: ({ id }) => this.remote.remove(String(id)),
     testTelegram: () => this.telegram.test(),
     removeTelegram: () => {
       this.telegram.stop();
@@ -1342,6 +1370,7 @@ export class Engine {
     this.store.write('desks.json', this.desks);
     for (const a of this.agents.values()) a.stop();
     this.telegram.stop();
+    await this.remote.close();
     this.strategies.close();
     this.watches.close();
     await this.recorder.close();

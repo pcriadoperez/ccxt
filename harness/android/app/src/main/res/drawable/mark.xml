@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The CCXT mark from src/shared/logo.json. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#fff" android:pathData="M35.8,35.8h15.6v5.2h-15.6zM35.8,41h5.2v5.2h-5.2zM35.8,46.2h15.6v5.2h-15.6zM56.6,35.8h15.6v5.2h-15.6zM56.6,41h5.2v5.2h-5.2zM56.6,46.2h15.6v5.2h-15.6zM35.8,56.6h5.2v5.2h-5.2zM46.2,56.6h5.2v5.2h-5.2zM41,61.8h5.2v5.2h-5.2zM35.8,67h5.2v5.2h-5.2zM46.2,67h5.2v5.2h-5.2zM56.6,56.6h15.6v5.2h-15.6zM61.8,61.8h5.2v10.4h-5.2z" />
+</vector>

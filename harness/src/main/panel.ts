@@ -57,7 +57,7 @@ const BRIDGE = `
       series.forEach((s, i) => { g.strokeStyle = s.color || css(['--accent', '--up', '--down', '--muted'][i % 4]); g.lineWidth = 1.5; g.beginPath(); s.points.forEach((p, j) => j ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke(); });
     },
   };
-  addEventListener('securitypolicyviolation', (e) => { let to = e.blockedURI; try { to = new URL(to).hostname || to; } catch {} send({ type: 'error', text: 'Blocked ' + to + ', because this panel has no access to that site' }); });
+  addEventListener('securitypolicyviolation', (e) => { let to = e.blockedURI; try { to = new URL(to).hostname || to; } catch {} send({ type: 'blocked', text: 'Blocked ' + to + ', because this panel has no access to that site' }); });
   addEventListener('error', (e) => send({ type: 'error', text: e.message + ' (line ' + e.lineno + ')' }));
   addEventListener('unhandledrejection', (e) => send({ type: 'error', text: String(e.reason && e.reason.message || e.reason) }));
   send({ type: 'ready' });

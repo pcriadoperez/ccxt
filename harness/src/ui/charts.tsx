@@ -9,6 +9,7 @@ export function open(el: HTMLElement) {
   // The chart library asks for its logo on the chart or a notice with a link. The notice is in Settings, About.
   return createChart(el, {
     autoSize: true,
+    ...(window.harness.phone && { handleScroll: { vertTouchDrag: false } }), // an upward swipe scrolls the desk
     layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: css('--muted'), fontFamily: css('--chart-font'), fontSize: Number(css('--chart-size')), attributionLogo: false },
     grid: { vertLines: { visible: false }, horzLines: { color: css('--line') } },
     rightPriceScale: { borderVisible: false },

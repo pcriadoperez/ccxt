@@ -110,6 +110,11 @@ jobs:
         env:
           APP: ${{ matrix.name != 'linux' && format('{0}/app/', runner.temp) || '' }}${{ matrix.app }}
           SHOTS: ${{ runner.temp }}/shots
+      - name: Connect a phone to the built app
+        run: ${{ matrix.screen }} npx tsx test/phone.ts
+        env:
+          APP: ${{ matrix.name != 'linux' && format('{0}/app/', runner.temp) || '' }}${{ matrix.app }}
+          SHOTS: ${{ runner.temp }}/shots
       - name: Turn an old version into a new one
         run: ${{ matrix.screen }} npm run test:update
         env:

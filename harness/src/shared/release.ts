@@ -24,6 +24,8 @@ export interface UpdateState {
   page?: string;
   percent?: number;
   checked?: number;
+  /** Bytes to download, on a phone. */
+  size?: number;
   /** Why it is off, failed, or has to be done by hand. */
   text?: string;
 }

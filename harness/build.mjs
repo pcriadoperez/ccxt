@@ -51,8 +51,14 @@ await Promise.all([
   build({ ...common, entryPoints: { app: 'src/ui/main.tsx' }, outdir: 'dist/ui', platform: 'browser', format: 'esm', jsx: 'automatic', minify: true, loader: { '.woff2': 'file', '.woff': 'empty', '.png': 'dataurl', '.svg': 'dataurl' }, define: { 'process.env.NODE_ENV': '"production"', ...fixed } }),
 ]);
 fs.copyFileSync('src/ui/index.html', 'dist/ui/index.html');
+// The phone app shows the same interface. It adds start.js itself, with what it has saved. Only what stands between it and the engine differs.
+await build({ ...common, entryPoints: { bridge: 'src/phone/bridge.ts' }, outdir: 'dist/ui', platform: 'browser', format: 'iife', minify: true, sourcemap: false, define: fixed });
+fs.writeFileSync('dist/ui/phone.html', fs.readFileSync('src/ui/index.html', 'utf8')
+  .replace('<title>', '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />\n    <title>')
+  .replace('<script type="module"', '<script src="start.js"></script>\n    <script src="bridge.js"></script>\n    <script type="module"'));
 const [black, white, clear] = [[0, 0, 0, 255], [255, 255, 255, 255], [0, 0, 0, 0]];
 fs.writeFileSync('dist/tray.png', icon(36, white, black));
 fs.writeFileSync('dist/tray-mac.png', icon(36, black, clear, 4.5)); // macOS colors it to suit the menu bar
 fs.mkdirSync('dist/icons', { recursive: true });
 fs.writeFileSync('dist/icons/icon.png', icon(1024, black, white, 100, true));
+fs.writeFileSync('ios/App/Assets.xcassets/AppIcon.appiconset/icon.png', icon(1024, black, white)); // iOS rounds the corners

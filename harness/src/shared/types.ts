@@ -1,6 +1,7 @@
 import type { Drawing } from './chart';
 import type { CustomView, LimitsAsk } from './custom';
 import type { RecordingView } from './recording';
+import type { PhonesView, RemoteSettings } from './remote';
 // Types shared by the engine process, the Electron shell and the interface.
 
 export type Side = 'buy' | 'sell';
@@ -517,6 +518,7 @@ export interface Settings {
   /** For the AI, news, connectors, Telegram, updates and counts. */
   otherProxy?: string;
   chatgpt?: { host: string; account?: ChatGPTAccount; signedIn: boolean };
+  remote?: RemoteSettings;
 }
 
 export interface Snapshot {
@@ -531,6 +533,7 @@ export interface Snapshot {
   news: NewsItem[];
   mcp: McpView[];
   telegram: TelegramView;
+  phones: PhonesView;
   panels: PanelSpec[];
   recordings: { markets: RecordingView[]; usedBytes: number };
   playbooks: { name: string; summary: string; own: boolean }[];

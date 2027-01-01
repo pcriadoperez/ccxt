@@ -7,6 +7,8 @@ import { HEARTBEAT } from '../engine/heartbeat';
 import type { AccountConfig, AccountEnv, Heartbeat, Limits, MemoryKind, McpServerConfig, PanelAccess, ProviderConfig, ProxyConfig } from '../shared/types';
 import type { ModelInfo } from '../engine/agent/providers';
 import { Logo } from './logo';
+import { phone, PhoneSettings, PhoneUpdate } from './phone';
+import { Phones } from './phones';
 import { Recordings } from './recordings';
 import { LookPage } from './look';
 import { ago, usd, venue } from './format';
@@ -483,7 +485,7 @@ function McpServers() {
   );
 }
 
-function Phone() {
+function TelegramBot() {
   const { settings, telegram } = useApp();
   const t = settings.telegram;
   const [token, setToken] = useState('');
@@ -517,6 +519,8 @@ function Phone() {
   );
 }
 
+const Phone = () => <><Phones /><h4>Telegram</h4><TelegramBot /></>;
+
 /** What a count holds. usageEvent() in the engine sends exactly this. */
 const COUNTED = 'Once a day it sends a random number made for this copy, the app version, and your system and chip type. Never your keys, accounts, orders, chats or markets.';
 
@@ -538,6 +542,9 @@ export function UsageQuestion({ onDone }: { onDone: () => void }) {
 
 /** Restarting stops strategies, so with any running the button says so and asks once more. */
 export function RestartToUpdate({ className }: { className?: string }) {
+  return phone ? <PhoneUpdate /> : <DesktopRestart className={className} />;
+}
+function DesktopRestart({ className }: { className?: string }) {
   const running = useApp().strategies.filter((s) => s.status === 'running').length;
   const update = useUpdate();
   const [sure, setSure] = useState(false);
@@ -570,14 +577,20 @@ function UpdateStatus() {
   );
 }
 
-function General() {
-  const { settings, playbooks, countsUsage, custom } = useApp();
+function Look() {
   const [theme, choose] = useState(themeChoice());
   const { look } = useApp().settings;
+  return (
+    <Group label="Appearance"><div className="segments wide">{(['dark', 'light', 'system'] as ThemeChoice[]).map((t) => <button type="button" key={t} aria-pressed={!look && theme === t} onClick={() => { setTheme(t); choose(t); if (look) void call('clearLook'); }}>{t === 'dark' ? 'Dark' : t === 'light' ? 'Light' : 'Follow system'}</button>)}</div>{look && <small>The AI's look “{look.name}” is on. Choose one of these to leave it.</small>}</Group>
+  );
+}
+
+function General() {
+  const { settings, playbooks, countsUsage, custom } = useApp();
   const [wakes, setWakes] = useState(String(settings.maxWakesPerHour));
   return (
     <>
-      {!custom && <Group label="Appearance"><div className="segments wide">{(['dark', 'light', 'system'] as ThemeChoice[]).map((t) => <button type="button" key={t} aria-pressed={!look && theme === t} onClick={() => { setTheme(t); choose(t); if (look) void call('clearLook'); }}>{t === 'dark' ? 'Dark' : t === 'light' ? 'Light' : 'Follow system'}</button>)}</div>{look && <small>The AI's look “{look.name}” is on. Choose one of these to leave it.</small>}</Group>}
+      {!custom && <Look />}
       <h4>While the app is open</h4>
       <label className="check"><input type="checkbox" checked={settings.keepAwake ?? true} onChange={(e) => void call('saveRunning', { awake: e.target.checked })} /><span>Keep the computer awake<small>So strategies, alerts and check-ins go on while you are away. The screen can still turn off. Closing the lid of a laptop puts it to sleep anyway, and on battery this uses more power</small></span></label>
       <Field label="Times an hour the AI may wake itself" hint="Watches can start the AI while you are away, and each wake uses your AI credit. Check-ins count too, so 0 also stops those. Strategies do not count: they run without the AI."><input className="num" inputMode="numeric" value={wakes} onChange={(e) => setWakes(e.target.value)} onBlur={() => void call('saveWakes', { value: wakes })} /></Field>
@@ -692,6 +705,7 @@ function About() {
   );
 }
 
+const PHONE_TABS = { phone: ['This phone', PhoneSettings], general: ['Look', Look], about: ['About', About] } as const;
 const TABS = { ai: ['AI', Providers], accounts: ['Accounts and limits', Accounts], look: ['Look and layout', LookPage], mcp: ['MCP connectors', McpServers], memory: ['Memory and check-ins', MemoryPage], hooks: ['Hooks', HooksPage], phone: ['Phone', Phone], proxies: ['Proxies', Proxies], panels: ['Panels and websites', PanelSites], recordings: ['Recordings', () => <Recordings manage />], general: ['General', General], about: ['About', About] } as const;
 export type SettingsTab = keyof typeof TABS;
 
@@ -703,12 +717,13 @@ export function Modal({ label, onClose, children }: { label: string; onClose: ()
 }
 
 export function SettingsDialog({ tab, onClose }: { tab: SettingsTab; onClose: () => void }) {
-  const [at, setAt] = useState(tab);
-  const View = TABS[at][1];
+  const tabs: Partial<Record<SettingsTab, readonly [string, () => ReactNode]>> = phone ? PHONE_TABS : TABS;
+  const [at, setAt] = useState<SettingsTab>(tabs[tab] ? tab : 'phone');
+  const View = tabs[at]![1];
   return (
     <Modal label="Settings" onClose={onClose}>
       <div className="settings">
-        <nav><h2>Settings</h2>{(Object.keys(TABS) as SettingsTab[]).map((t) => <button key={t} aria-current={t === at ? 'page' : undefined} onClick={() => setAt(t)}>{TABS[t][0]}</button>)}<span className="grow" /><button onClick={onClose}>Close</button></nav>
+        <nav><h2>Settings</h2>{(Object.keys(tabs) as SettingsTab[]).map((t) => <button key={t} aria-current={t === at ? 'page' : undefined} onClick={() => setAt(t)}>{tabs[t]![0]}</button>)}<span className="grow" /><button onClick={onClose}>Close</button></nav>
         <div className="page"><View /></div>
       </div>
     </Modal>

@@ -4,6 +4,7 @@ import type { Look } from '../shared/look';
 import type { Limits } from '../shared/types';
 import { SETTLE_MS } from './chat';
 import { Field, LimitFields, Modal } from './settings';
+import { phone } from './phone';
 import { call, isMac, useAction, useApp } from './store';
 
 const LIGHT = { back: '#e9edf0', bg: '#ffffff', line: '#d5dce2', accent: '#96610a', up: '#0d7f69', down: '#bd4527' };
@@ -162,6 +163,16 @@ export function LimitsDialog({ ask }: { ask: LimitsAsk }) {
   const done = () => { setClosed(true); void call('limitsDone', { id: ask.id }); };
   useEffect(() => { if (!account) done(); }, [account]);
   if (!account || !limits || closed) return null;
+  if (phone) return (
+    <Modal label={`Limits of ${account.name}`} onClose={() => setClosed(true)}>
+      <div className="confirm limits-ask">
+        <h2>Limits of {account.name}</h2>
+        <div className="why"><p>{ask.reason}</p>{ask.limit && <small>Stopped by: {LIMIT_NAMES[ask.limit]}{ask.needed && `. Needed: ${ask.needed}`}</small>}</div>
+        <p>Limits can only be changed on your computer, where this window is open now.</p>
+        <div className="bar"><button onClick={() => setClosed(true)}>Close</button><button disabled={!ready} onClick={done}>Leave them as they are</button></div>
+      </div>
+    </Modal>
+  );
   return (
     <Modal label={`Limits of ${account.name}`} onClose={done}>
       <form className="confirm wide limits-ask" onSubmit={(e) => { e.preventDefault(); if (ready) void run(async () => { await call('saveAccount', { account: { ...account, limits } }); done(); }); }}>
