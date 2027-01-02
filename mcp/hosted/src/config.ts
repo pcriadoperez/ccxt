@@ -33,11 +33,13 @@ export interface HostedConfig {
     upstream: {
         maxConcurrentPerExchange: number;
         maxQueuedPerExchange: number;
+        maxQueuedByExchange: Record<string, number>;
         maxUpstreamPerCall: number;
         cacheMaxEntries: number;
         breakerThreshold: number;
         breakerWindowMs: number;
         breakerCooldownMs: number;
+        breakerBanCooldownMs: number;
         breakerMaxCooldownMs: number;
     };
     rateLimit: {
@@ -102,6 +104,24 @@ const LOCAL_HOSTS = [ 'localhost', '127.0.0.1', '[::1]' ];
 
 function list (raw: string | undefined): string[] {
     return (raw ?? '').split (',').map ((item) => item.trim ()).filter ((item) => item.length > 0);
+}
+
+// One agent asks for up to 43 candle series in the same second. With 4 requests in flight, 40
+// waiting places hold such a burst on the exchanges that answer fast enough to clear it well
+// inside the request deadline; the others keep the general bound
+const DEFAULT_QUEUE_BY_EXCHANGE = 'binance:40,bybit:40,okx:40';
+
+// "okx:40,kraken:8"; unset or empty = the default, "off" = the same bound for every exchange
+export function parseQueueByExchange (raw: string | undefined): Record<string, number> {
+    const value = (raw ?? '').trim ();
+    const entries = (value.toLowerCase () === 'off') ? [] : list ((value.length > 0) ? value : DEFAULT_QUEUE_BY_EXCHANGE);
+    return Object.fromEntries (entries.map ((entry) => {
+        const match = /^([a-z0-9_]+):([0-9]{1,6})$/.exec (entry);
+        if (match === null) {
+            throw new Error ('UPSTREAM_QUEUE_BY_EXCHANGE must be a list like "okx:40,kraken:8" or "off", got ' + JSON.stringify (entry));
+        }
+        return [ match[1], Number (match[2]) ];
+    }));
 }
 
 export function parseTrustedProxy (raw: string | undefined): TrustedProxy {
@@ -200,7 +220,7 @@ export function loadConfig (env: Record<string, string | undefined> = process.en
         'prewarmConcurrency': int (env, 'PREWARM_CONCURRENCY', 3, 1),
         'readyGraceMs': int (env, 'READY_GRACE_MS', 120000, 0),
         'requestDeadlineMs': int (env, 'REQUEST_DEADLINE_MS', 20000, 1000),
-        'maxConcurrentRequests': int (env, 'MAX_CONCURRENT_REQUESTS', 64, 1),
+        'maxConcurrentRequests': int (env, 'MAX_CONCURRENT_REQUESTS', 128, 1),
         'maxBodyBytes': int (env, 'MAX_BODY_BYTES', 262144, 1024),
         'maxJsonDepth': int (env, 'MAX_JSON_DEPTH', 32, 4),
         // every open listen stream holds a socket here and two at nginx (client + upstream),
@@ -215,11 +235,13 @@ export function loadConfig (env: Record<string, string | undefined> = process.en
         'upstream': {
             'maxConcurrentPerExchange': int (env, 'UPSTREAM_CONCURRENCY_PER_EXCHANGE', 4, 1),
             'maxQueuedPerExchange': int (env, 'UPSTREAM_QUEUE_PER_EXCHANGE', 16, 0),
+            'maxQueuedByExchange': parseQueueByExchange (env['UPSTREAM_QUEUE_BY_EXCHANGE']),
             'maxUpstreamPerCall': int (env, 'MAX_UPSTREAM_CALLS_PER_TOOL', 10, 1),
             'cacheMaxEntries': int (env, 'CACHE_MAX_ENTRIES', 2000, 1),
             'breakerThreshold': int (env, 'BREAKER_THRESHOLD', 3, 1),
             'breakerWindowMs': int (env, 'BREAKER_WINDOW_MS', 60000, 1000),
-            'breakerCooldownMs': int (env, 'BREAKER_COOLDOWN_MS', 30000, 1000),
+            'breakerCooldownMs': int (env, 'BREAKER_COOLDOWN_MS', 5000, 1000),
+            'breakerBanCooldownMs': int (env, 'BREAKER_BAN_COOLDOWN_MS', 30000, 1000),
             'breakerMaxCooldownMs': int (env, 'BREAKER_MAX_COOLDOWN_MS', 600000, 1000),
         },
         'rateLimit': {

@@ -129,12 +129,14 @@ export function createRuntime (config: HostedConfig, ccxt: any, telemetry: Telem
     const guard = new UpstreamGuard ({
         'maxConcurrentPerExchange': config.upstream.maxConcurrentPerExchange,
         'maxQueuedPerExchange': config.upstream.maxQueuedPerExchange,
+        'maxQueuedByExchange': config.upstream.maxQueuedByExchange,
         'maxUpstreamPerCall': config.upstream.maxUpstreamPerCall,
         'cacheMaxEntries': config.upstream.cacheMaxEntries,
         'breaker': {
             'threshold': config.upstream.breakerThreshold,
             'windowMs': config.upstream.breakerWindowMs,
             'cooldownMs': config.upstream.breakerCooldownMs,
+            'banCooldownMs': config.upstream.breakerBanCooldownMs,
             'maxCooldownMs': config.upstream.breakerMaxCooldownMs,
         },
         'streamOpensPerMinute': config.live.streamOpensPerMinute,

@@ -10,6 +10,7 @@ export interface BreakerOptions {
     threshold: number; // tripping failures within windowMs that open the breaker
     windowMs: number;
     cooldownMs: number; // first open period; doubles on each consecutive re-open
+    banCooldownMs?: number; // the least open period after a refusal of our addresses (BAN); cooldownMs when unset
     maxCooldownMs: number;
     now?: () => number;
 }
@@ -21,6 +22,10 @@ const TRIPPING_CLASSES = [ 'DDoSProtection', 'RateLimitExceeded', 'ExchangeNotAv
 // transient, so a single one opens the breaker
 const STATUS = /(?:^|\s)(418|429|451)(?:\s|$)/;
 const IMMEDIATE = new Set ([ '418', '451' ]);
+// statuses that say these addresses are refused, not merely too fast for a moment: bybit and
+// several others answer an IP over its limit with 403 for minutes. Going back after a short
+// pause could prolong that, so these get the ban cooldown (a 403 still needs the threshold)
+const BAN = /(?:^|\s)(403|418|451)(?:\s|$)/;
 // A 404 is about the request (a path or market the exchange does not have), not about our
 // addresses; ccxt still raises some as ExchangeNotAvailable (bitstamp). Counting them let
 // caller-shaped requests open the shared breaker. Throttling classes still count.
@@ -60,7 +65,7 @@ export function trippingKind (error: any): 'immediate' | 'counted' | undefined {
 export class CircuitBreaker {
     private options: BreakerOptions;
     private now: () => number;
-    private failures: number[] = [];
+    private failures: { at: number, ban: boolean }[] = [];
     private stateValue: BreakerState = 'closed';
     private openedUntil = 0;
     private cooldown: number;
@@ -132,20 +137,24 @@ export class CircuitBreaker {
             return;
         }
         const now = this.now ();
+        const ban = BAN.test (String (error?.message ?? ''));
         if (this.stateValue === 'half-open') {
             // the probe failed: back off longer than last time
             this.cooldown = Math.min (this.cooldown * 2, this.options.maxCooldownMs);
-            this.open (now);
+            this.open (now, ban);
             return;
         }
-        this.failures = this.failures.filter ((at) => at > now - this.options.windowMs);
-        this.failures.push (now);
+        this.failures = this.failures.filter (({ at }) => at > now - this.options.windowMs);
+        this.failures.push ({ 'at': now, ban });
         if (kind === 'immediate' || this.failures.length >= this.options.threshold) {
-            this.open (now);
+            this.open (now, this.failures.some ((failure) => failure.ban));
         }
     }
 
-    private open (now: number): void {
+    private open (now: number, ban: boolean): void {
+        if (ban) {
+            this.cooldown = Math.max (this.cooldown, this.options.banCooldownMs ?? this.options.cooldownMs);
+        }
         this.stateValue = 'open';
         this.openedUntil = now + this.cooldown;
         this.probing = false;
