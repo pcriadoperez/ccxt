@@ -73,6 +73,51 @@ test ('unit: response cache expires, evicts least recently used, and hands out c
     assert.equal (stableKey ({ 'b': 1, 'a': [ 2, { 'd': 1, 'c': undefined } ] }), stableKey ({ 'a': [ 2, { 'c': null, 'd': 1 } ], 'b': 1 }));
 });
 
+test ('unit: ordinary throttling pauses briefly, a refusal of our addresses pauses for the ban cooldown', () => {
+    let now = 0;
+    const create = () => new CircuitBreaker ({ 'threshold': 3, 'windowMs': 60000, 'cooldownMs': 5000, 'banCooldownMs': 30000, 'maxCooldownMs': 600000, 'now': () => now });
+    const throttled = create ();
+    for (let i = 0; i < 3; i++) {
+        throttled.onFailure (new RateLimitExceeded ('bybit {"retCode":10006}'));
+    }
+    assert.equal (throttled.retryAfterSeconds (), 5);
+    // a probe that finds a ban waits for the ban cooldown, and keeps doubling from there
+    now += 5000;
+    assert.equal (throttled.tryAcquire (), 'probe');
+    throttled.onFailure (new ExchangeNotAvailable ('bybit GET https://x 403 Forbidden'));
+    assert.equal (throttled.retryAfterSeconds (), 30);
+    now += 30000;
+    assert.equal (throttled.tryAcquire (), 'probe');
+    throttled.onFailure (new RateLimitExceeded ('still'));
+    assert.equal (throttled.retryAfterSeconds (), 60);
+    // closed again: the next ordinary pause is short again
+    now += 60000;
+    assert.equal (throttled.tryAcquire (), 'probe');
+    throttled.onSuccess ();
+    for (let i = 0; i < 3; i++) {
+        throttled.onFailure (new RateLimitExceeded ('x'));
+    }
+    assert.equal (throttled.retryAfterSeconds (), 5);
+    const banned = create ();
+    banned.onFailure (new Error ('binance GET https://x 418 teapot'));
+    assert.equal (banned.retryAfterSeconds (), 30, 'a 418 opens at once, for the ban cooldown');
+    const refused = create ();
+    refused.onFailure (new ExchangeNotAvailable ('bybit GET https://x 403 Forbidden'));
+    refused.onFailure (new RateLimitExceeded ('x'));
+    refused.onFailure (new RateLimitExceeded ('x'));
+    assert.equal (refused.retryAfterSeconds (), 30, 'a 403 among the failures is enough');
+});
+
+test ('unit: one agent\'s largest burst fits the default queue of binance, bybit and okx only', async () => {
+    const { upstream } = loadConfig ({});
+    for (const [ exchange, fits ] of [ [ 'binance', 44 ], [ 'bybit', 44 ], [ 'okx', 44 ], [ 'bitvavo', 20 ] ] as const) {
+        const guard = new UpstreamGuard ({ ...upstream, 'breaker': { 'threshold': 3, 'windowMs': 1000, 'cooldownMs': 1000, 'maxCooldownMs': 1000 } });
+        guard.register (exchange, 1);
+        const results = await Promise.allSettled (Array.from ({ 'length': 50 }, (_, i) => guard.call (exchange, 'k' + i, 0, async () => i)));
+        assert.equal (results.filter ((result) => result.status === 'fulfilled').length, fits, exchange);
+    }
+});
+
 test ('unit: upstream guard coalesces, caches, and drops queued work whose caller left', async () => {
     const guard = new UpstreamGuard ({ 'maxConcurrentPerExchange': 1, 'maxQueuedPerExchange': 2, 'maxUpstreamPerCall': 5, 'cacheMaxEntries': 10, 'breaker': { 'threshold': 3, 'windowMs': 1000, 'cooldownMs': 1000, 'maxCooldownMs': 1000 } });
     guard.register ('x', 100);
@@ -197,6 +242,15 @@ test ('unit: config defaults are safe and every override is validated', () => {
     assert.equal (config.maxJsonDepth, 32);
     assert.equal (config.requestDeadlineMs, 20000);
     assert.deepEqual (config.exchanges, DEFAULT_EXCHANGES);
+    assert.deepEqual (config.upstream.maxQueuedByExchange, { 'binance': 40, 'bybit': 40, 'okx': 40 });
+    assert.deepEqual (loadConfig ({ 'UPSTREAM_QUEUE_BY_EXCHANGE': ' kraken:8 , okx:0 ' }).upstream.maxQueuedByExchange, { 'kraken': 8, 'okx': 0 });
+    assert.deepEqual (loadConfig ({ 'UPSTREAM_QUEUE_BY_EXCHANGE': 'off' }).upstream.maxQueuedByExchange, {});
+    for (const bad of [ 'okx', 'okx:', 'okx:-1', 'okx:many', 'okx:1:2' ]) {
+        assert.throws (() => loadConfig ({ 'UPSTREAM_QUEUE_BY_EXCHANGE': bad }), /UPSTREAM_QUEUE_BY_EXCHANGE/, bad);
+    }
+    assert.equal (config.maxConcurrentRequests, 128);
+    assert.equal (config.upstream.breakerCooldownMs, 5000);
+    assert.equal (config.upstream.breakerBanCooldownMs, 30000);
     assert.equal (config.uiWhenUnknown, 'attach');
     assert.equal (config.openaiAppsChallenge, undefined);
     assert.deepEqual (parseTrustedProxy ('nginx-x-real-ip'), { 'kind': 'x-real-ip' });

@@ -86,12 +86,13 @@ All configuration comes from environment variables. [`.env.example`](.env.exampl
 | `MARKETS_REFRESH_MINUTES` | `360` | Background markets refresh, with ±10% jitter. Markets live in memory only. |
 | `READY_GRACE_MS` | `120000` | `/readyz` waits for every exchange. After this long, one warm exchange is enough, and cold ones answer `EXCHANGE_WARMING`. |
 | `REQUEST_DEADLINE_MS` | `20000` | Per-call deadline. Waiting work ends with a `TIMEOUT` tool error, never a hung socket. |
-| `MAX_CONCURRENT_REQUESTS` | `64` | Global cap. Beyond it: 503 + `Retry-After`. |
+| `MAX_CONCURRENT_REQUESTS` | `128` | Global cap. Beyond it: 503 + `Retry-After`. |
 | `MAX_SUBSCRIPTIONS`, `MAX_LISTENS_PER_CLIENT` | `200`, `4` | Open `subscriptions/listen` streams, in total and per client. Each holds a socket here and two at nginx for as long as the client keeps it; this server never publishes list changes. Past the per-client cap: 429. |
 | `REQUEST_READ_TIMEOUT_MS` | `15000` | Time to receive a whole request (headers at most 10 s). A client trickling its body is cut with 408 instead of holding a connection. |
 | `UPSTREAM_CONCURRENCY_PER_EXCHANGE`, `UPSTREAM_QUEUE_PER_EXCHANGE` | `4`, `16` | Requests in flight to, and waiting for, one exchange. Beyond that: `RATE_LIMITED` + `retryAfterSeconds`. |
+| `UPSTREAM_QUEUE_BY_EXCHANGE` | `binance:40,bybit:40,okx:40` | Exchanges whose queue differs from `UPSTREAM_QUEUE_PER_EXCHANGE`, so that one agent's burst of parallel calls (up to 43 in a second) waits instead of being refused. `off` = none. |
 | `MAX_UPSTREAM_CALLS_PER_TOOL` | `10` | Cache misses one tool call may cause, which bounds the per-symbol fan-out. |
-| `BREAKER_*` | 3 failures / 60 s, 30 s cooldown (max 10 min) | Circuit breaker per exchange. |
+| `BREAKER_*` | 3 failures / 60 s, 5 s cooldown, 30 s after a refusal of our addresses (max 10 min) | Circuit breaker per exchange. |
 | `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_BURST` | `60`, `30` | Per-client token bucket (an IPv4 address, or an IPv6 /64). A tool call costs 1; list and read requests cost 0.25. |
 | `HOST_RATE_LIMIT_PER_MINUTE`, `HOST_RATE_LIMIT_BURST` | `3000`, `600` | Budget for Anthropic's and OpenAI's egress addresses, which all their users share. |
 | `ROUTER_BASE_URL`, `ROUTER_API_KEY`, `ROUTER_TIMEOUT_MS` | `https://docs.ccxt.com/router/api`, empty, `10000` | The CCXT order router `fetch_route` asks. Without a key the router limits this server by its IP address (5 requests a second in production), and every hosted user shares that address. |
@@ -139,7 +140,7 @@ Every caller shares this server's IP addresses at each exchange. One abusive cli
   - Nothing is ever retried automatically, least of all a rate-limit answer.
   - Queued work whose caller disconnected or passed its deadline is dropped before it reaches the exchange.
   - A symbol must be one of the exchange's own markets and a timeframe one of its own timeframes, checked as own properties before the guard: `__proto__`, `constructor` and similar names are `BAD_SYMBOL` / `BAD_TIMEFRAME` and never reach an exchange (ccxt's plain property lookups would accept them).
-- **Circuit breaker.** It opens after three `DDoSProtection`, `RateLimitExceeded` or `ExchangeNotAvailable` errors, or HTTP 429 responses, within a minute. A 404 does not count: it is about the request, not about our addresses. It opens at once on 418 (IP ban) or 451 (geo-block). After the cooldown it lets one probe through.
+- **Circuit breaker.** It opens after three `DDoSProtection`, `RateLimitExceeded` or `ExchangeNotAvailable` errors, or HTTP 429 responses, within a minute. A 404 does not count: it is about the request, not about our addresses. It opens at once on 418 (IP ban) or 451 (geo-block). It stays open for 5 s after ordinary throttling and at least 30 s after a 403, 418 or 451, then lets one probe through; each failed probe doubles the wait.
 - **Per-client limits.**
   - Clients are keyed by IP, taken from the trusted proxy header: an IPv4 address, or an IPv6 /64 (one subscriber normally holds a whole /64 and could otherwise rotate addresses for fresh budgets).
   - `_meta["openai/subject"]` is the key instead, but only on requests from OpenAI's published connector ranges. From anywhere else it is just a string the caller chose.

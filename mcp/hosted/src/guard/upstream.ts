@@ -15,6 +15,7 @@ import { CircuitBreaker, trippingKind, type BreakerOptions, type BreakerState } 
 export interface UpstreamOptions {
     maxConcurrentPerExchange: number; // requests in flight to one exchange at once
     maxQueuedPerExchange: number; // waiting behind those; beyond that RATE_LIMITED
+    maxQueuedByExchange?: Record<string, number>; // exchanges whose queue bound differs
     maxUpstreamPerCall: number; // cache misses one tool call may start
     cacheMaxEntries: number;
     breaker: BreakerOptions;
@@ -38,6 +39,7 @@ interface Job {
 interface Gate {
     active: number;
     waiting: Job[];
+    maxQueued: number;
     breaker: CircuitBreaker;
     rateLimitMs: number;
     streamOpens: number[]; // when the live hub opened a stream on this exchange (last minute)
@@ -70,6 +72,7 @@ export class UpstreamGuard {
             this.gates.set (exchangeId, {
                 'active': 0,
                 'waiting': [],
+                'maxQueued': new Map (Object.entries (this.options.maxQueuedByExchange ?? {})).get (exchangeId) ?? this.options.maxQueuedPerExchange,
                 'breaker': new CircuitBreaker ({ ...this.options.breaker, 'now': this.now }),
                 'rateLimitMs': Math.max (1, rateLimitMs || 1),
                 'streamOpens': [],
@@ -119,7 +122,7 @@ export class UpstreamGuard {
                 }));
             }
         }
-        if (gate.active >= this.options.maxConcurrentPerExchange && gate.waiting.length >= this.options.maxQueuedPerExchange) {
+        if (gate.active >= this.options.maxConcurrentPerExchange && gate.waiting.length >= gate.maxQueued) {
             if (probe) {
                 gate.breaker.release ();
             }

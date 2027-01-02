@@ -3,7 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import type { ServerContext } from '../types.js';
 import { ok, TICKER_FIELDS } from '../format.js';
 import { ToolError, errorClassNames } from '../errors.js';
-import { run, hasOwn, tradesSinceTolerance, clampLimit, limitParam, limitClamped, limitClampedNotice, sinceGapNotice, timeframeMs, parseSince, marketTypeMismatchNotice, fetchTickerList, normalizeBookSide, badTimeframe, joinNotices, missingTickersNotice, exchangeParam, predictionParam, paramsParam, sinceParam, symbolParam, marketTypeParam, MAX_CODE_LENGTH, MAX_SYMBOLS } from './common.js';
+import { run, hasOwn, tradesSinceTolerance, clampLimit, limitParam, limitClamped, limitClampedNotice, sinceGapNotice, timeframeMs, parseSince, marketTypeMismatchNotice, fetchTickerList, splitListed, unlistedNotice, normalizeBookSide, badTimeframe, joinNotices, missingTickersNotice, exchangeParam, predictionParam, paramsParam, sinceParam, symbolParam, marketTypeParam, MAX_CODE_LENGTH, MAX_SYMBOLS } from './common.js';
 import { UI_STATUSES, uiToolMeta, uiNotice, decideUiStatus, uiSupport, requestClientCapabilities, attachesView, registerUiResources, type UiPayload, type ViewName } from '../ui.js';
 import { currentRequestScope } from '../request-scope.js';
 import { registerLiveTool } from './live.js';
@@ -652,7 +652,8 @@ export function registerUiTools (server: McpServer, ctx: ServerContext): void {
         '_meta': viewToolMeta (ctx, 'tickers'),
     }, async ({ exchange: exchangeId, symbols, marketType, prediction, params }) => run ({ 'tool': 'show_tickers', 'exchange': exchangeId }, async () => {
         const exchange = await ctx.pools.getPublic (exchangeId, marketType, prediction ?? false);
-        const fetched = await fetchTickerList (exchange, symbols, params ?? {});
+        const { listed, unlisted } = splitListed (exchange, symbols, prediction);
+        const fetched = await fetchTickerList (exchange, listed, params ?? {});
         const tickers = fetched.map ((ticker) => tickerRow (ticker, String (ticker?.symbol ?? '')));
         const returned = new Set (tickers.map ((ticker) => ticker['symbol']));
         const missing = symbols.filter ((symbol) => !returned.has (symbol));
@@ -682,7 +683,7 @@ export function registerUiTools (server: McpServer, ctx: ServerContext): void {
                 'missing': missing.length ? missing : undefined,
                 'contracts': hasContracts ? contracts : undefined,
             },
-            'notices': [ missingTickersNotice (missing), marketTypeMismatchNotice (exchange, symbols, marketType), contractNotice ],
+            'notices': [ unlistedNotice (exchange.id, unlisted), missingTickersNotice (missing.filter ((symbol) => !unlisted.includes (symbol))), marketTypeMismatchNotice (exchange, symbols, marketType), contractNotice ],
             'base': {
                 'exchange': String (exchange.id),
                 'exchangeName': String (exchange.name ?? exchange.id),
@@ -725,7 +726,8 @@ export function registerUiTools (server: McpServer, ctx: ServerContext): void {
         const rowLimit = clampLimit (limit, TABLE_DEFAULT_LIMIT, TABLE_MAX_LIMIT);
         const clamped = dataset.series ? limitClamped (limit, rowLimit) : undefined;
         const sinceMs = dataset.series ? parseSince (exchange, since) : undefined;
-        const request: TableRequest = { 'symbols': requested, 'timeframe': frame, 'since': sinceMs, 'limit': rowLimit, 'params': params ?? {} };
+        const { listed, unlisted } = splitListed (exchange, requested, prediction);
+        const request: TableRequest = { 'symbols': listed, 'timeframe': frame, 'since': sinceMs, 'limit': rowLimit, 'params': params ?? {} };
         let records: any[];
         let sinceRejected: string | undefined;
         try {
@@ -744,6 +746,7 @@ export function registerUiTools (server: McpServer, ctx: ServerContext): void {
         const timestamps = (dataset.series && table.columns[0]?.key === 'timestamp') ? table.rows.map ((row) => row[0]) : [];
         const returned = new Set (dataset.series ? requested : table.rows.map ((row) => row[0]));
         const missing = requested.filter ((symbol) => !returned.has (symbol));
+        const unanswered = missing.filter ((symbol) => !unlisted.includes (symbol));
         const shownTimeframe = dataset.usesTimeframe ? frame : undefined;
         return respond ({
             'view': 'table',
@@ -753,7 +756,8 @@ export function registerUiTools (server: McpServer, ctx: ServerContext): void {
             'notices': [
                 limitClampedNotice (clamped),
                 (table.rows.length === 0) ? 'the exchange returned no rows for this request' : undefined,
-                missing.length ? 'no data was returned for: ' + missing.join (', ') : undefined,
+                unlistedNotice (exchange.id, unlisted),
+                unanswered.length ? 'no data was returned for: ' + unanswered.join (', ') : undefined,
                 sinceRejected,
                 (sinceRejected === undefined) ? sinceGapNotice (exchange.id, sinceMs, timestamps, tradesSinceTolerance (timestamps), 'row') : undefined,
                 marketTypeMismatchNotice (exchange, requested, marketType),
