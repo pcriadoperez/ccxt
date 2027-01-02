@@ -14,8 +14,10 @@ test ('hardening: a prototype-named symbol in get_tickers neither pollutes Objec
     const harness = await startHarness (GENEROUS);
     try {
         const { envelope } = await callTool (harness.url, 'get_tickers', { 'exchange': 'alpha', 'symbols': [ 'BTC/USDT', ...PROTOTYPE_KEYS ] });
-        assert.equal (envelope.ok, false);
-        assert.equal (envelope.error.code, 'BAD_SYMBOL');
+        assert.equal (envelope.ok, true);
+        assert.equal (envelope.meta.count, 1);
+        assert.deepEqual (envelope.meta.missing, PROTOTYPE_KEYS, 'left out like any symbol the exchange does not list');
+        assert.deepEqual (harness.venue.control.calls.map ((call) => call.args[0]), [ 'BTC/USDT' ], 'and never sent to it');
         assert.equal (({} as any).symbol, undefined, 'Object.prototype gained no property');
         const listed = await rpc (harness.url, 'tools/list');
         assert.equal (listed.status, 200);

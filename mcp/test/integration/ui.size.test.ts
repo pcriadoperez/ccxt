@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FakeExchange } from '../helpers/fake-ccxt.js';
+import { FakeExchange, MARKET } from '../helpers/fake-ccxt.js';
 import { callRaw, connect, connectUi, T0 } from '../helpers/ui-client.js';
 
 // A host that does not render MCP Apps views may hand structuredContent to the model instead
@@ -11,6 +11,8 @@ import { callRaw, connect, connectUi, T0 } from '../helpers/ui-client.js';
 const LIMIT_BYTES = 40000;
 
 class LongDigitsExchange extends FakeExchange {
+    markets: Record<string, any> = Object.fromEntries ([ 'BTC/USDT', ...Array.from ({ 'length': 50 }, (_, i) => 'SYMBOL' + i + '/USDT:USDT') ].map ((symbol) => [ symbol, { ...MARKET, symbol } ]));
+
     async fetchOHLCV (_symbol: string, _timeframe: string, _since: any, limit: number): Promise<any> {
         const rows: any[] = [];
         for (let i = 0; i < limit; i++) {

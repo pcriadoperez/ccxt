@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startHarness, callTool } from './helpers/harness.js';
+import { createVenue } from './helpers/venue.js';
 
 // Market tools as the hosted profile serves them (tester feedback on the connector): limits,
 // the paging hint of a server without params, and a "since" the venue did not honour.
@@ -144,6 +145,58 @@ test ('market: an alias of an exchange this server does not serve stays unknown'
     try {
         const { envelope } = await callTool (harness.url, 'get_tickers', { 'exchange': 'binanceusdm', 'symbol': 'BTC/USDT:USDT' });
         assert.equal (envelope.error.code, 'UNKNOWN_EXCHANGE');
+    } finally {
+        await harness.close ();
+    }
+});
+
+// One coin the exchange does not list used to fail the whole request and name only itself, so
+// an agent had to find the others one failed call at a time
+for (const batch of [ true, false ]) {
+    test ('market: unlisted symbols are left out and all named, the listed ones are still answered (' + (batch ? 'batch' : 'one request per symbol') + ')', async () => {
+        const venue = createVenue ();
+        if (!batch) {
+            venue.control.noBatch.add ('alpha');
+        }
+        const harness = await startHarness (GENEROUS, { venue });
+        try {
+            for (const tool of [ 'get_tickers', 'show_tickers' ]) {
+                const { envelope } = await callTool (harness.url, tool, { 'exchange': 'alpha', 'symbols': [ 'NOPE/USDT', 'BTC/USDT', 'GONE/USDT', 'ETH/USDT' ] });
+                assert.equal (envelope.ok, true, tool + ': ' + JSON.stringify (envelope));
+                assert.equal (envelope.meta.count, 2, tool);
+                assert.deepEqual (envelope.meta.missing, [ 'NOPE/USDT', 'GONE/USDT' ], tool);
+                assert.match (envelope.meta.notice, /alpha does not list: NOPE\/USDT, GONE\/USDT/, tool);
+                assert.doesNotMatch (envelope.meta.notice, /no ticker was returned/, tool);
+            }
+            // the exchange is only ever asked for symbols it has
+            assert.equal (JSON.stringify (venue.control.calls).includes ('NOPE'), false);
+        } finally {
+            await harness.close ();
+        }
+    });
+}
+
+test ('market: when no symbol is listed the error names every one of them', async () => {
+    const harness = await startHarness (GENEROUS);
+    try {
+        for (const tool of [ 'get_tickers', 'show_tickers' ]) {
+            const { envelope } = await callTool (harness.url, tool, { 'exchange': 'alpha', 'symbols': [ 'NOPE/USDT', 'GONE/USDT' ] });
+            assert.equal (envelope.error.code, 'BAD_SYMBOL', tool);
+            assert.match (envelope.error.message, /NOPE\/USDT.*GONE\/USDT/, tool);
+        }
+        assert.equal (harness.venue.control.calls.length, 0);
+    } finally {
+        await harness.close ();
+    }
+});
+
+test ('market: show_table leaves out unlisted symbols the same way', async () => {
+    const harness = await startHarness (GENEROUS);
+    try {
+        const { envelope } = await callTool (harness.url, 'show_table', { 'exchange': 'alpha', 'data': 'funding_rates', 'symbols': [ 'BTC/USDT:USDT', 'NOPE/USDT:USDT', 'GONE/USDT:USDT' ] });
+        assert.equal (envelope.ok, true, JSON.stringify (envelope));
+        assert.deepEqual (envelope.meta.missing, [ 'NOPE/USDT:USDT', 'GONE/USDT:USDT' ]);
+        assert.match (envelope.meta.notice, /alpha does not list: NOPE\/USDT:USDT, GONE\/USDT:USDT/);
     } finally {
         await harness.close ();
     }

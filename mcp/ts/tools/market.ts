@@ -4,7 +4,7 @@ import { resolveMarketFields, searchMarketsMaxLimit, marketTypeCounts, zeroMatch
 import type { ServerContext } from '../types.js';
 import { accountSummary } from '../types.js';
 import { ok, project, stripInfo, TICKER_FIELDS, MARKET_FIELDS, TRADE_FIELDS, EVENT_FIELDS } from '../format.js';
-import { run, clampLimit, limitParam, limitClamped, limitClampedNotice, sinceGapNotice, tradesSinceTolerance, timeframeMs, parseSince, marketTypeMismatchNotice, fetchTickerList, normalizeBookSide, badTimeframe, joinNotices, missingTickersNotice, tickerSymbols, exchangeParam, predictionParam, paramsParam, sinceParam, symbolParam, marketTypeParam, methodNameParam, MAX_EXCHANGE_ID_LENGTH, MAX_TEXT_LENGTH, MAX_CODE_LENGTH, MAX_SYMBOLS, accountNameParam } from './common.js';
+import { run, clampLimit, limitParam, limitClamped, limitClampedNotice, sinceGapNotice, tradesSinceTolerance, timeframeMs, parseSince, marketTypeMismatchNotice, fetchTickerList, splitListed, unlistedNotice, normalizeBookSide, badTimeframe, joinNotices, missingTickersNotice, tickerSymbols, exchangeParam, predictionParam, paramsParam, sinceParam, symbolParam, marketTypeParam, methodNameParam, MAX_EXCHANGE_ID_LENGTH, MAX_TEXT_LENGTH, MAX_CODE_LENGTH, MAX_SYMBOLS, accountNameParam } from './common.js';
 import { methodSignature, methodDocs, featuresSlice, unifiedMethods, implicitVerb, isImplicitMethod, listImplicitMethods } from '../introspect.js';
 import { requireTier } from '../safety.js';
 
@@ -285,7 +285,8 @@ export function registerMarketTools (server: McpServer, ctx: ServerContext): voi
     }, async ({ exchange: exchangeId, symbols: symbolList, symbol: oneSymbol, includeInfo, marketType, prediction, params }) => run ({ 'tool': 'get_tickers', 'exchange': exchangeId }, async () => {
         const symbols = tickerSymbols (symbolList, oneSymbol);
         const exchange = await ctx.pools.getPublic (exchangeId, marketType, prediction ?? false);
-        const tickers = await fetchTickerList (exchange, symbols, params ?? {});
+        const { listed, unlisted } = splitListed (exchange, symbols, prediction);
+        const tickers = await fetchTickerList (exchange, listed, params ?? {});
         const keepInfo = includeInfo === true && symbols.length === 1;
         const data = keepInfo ? tickers : tickers.map ((ticker) => project (ticker, TICKER_FIELDS));
         const returned = new Set (tickers.map ((ticker) => ticker?.symbol));
@@ -298,7 +299,7 @@ export function registerMarketTools (server: McpServer, ctx: ServerContext): voi
         if (missing.length > 0) {
             meta['missing'] = missing;
         }
-        meta['notice'] = joinNotices ([ missingTickersNotice (missing), marketTypeMismatchNotice (exchange, symbols, marketType), infoNotice ]);
+        meta['notice'] = joinNotices ([ unlistedNotice (exchange.id, unlisted), missingTickersNotice (missing.filter ((symbol) => !unlisted.includes (symbol))), marketTypeMismatchNotice (exchange, symbols, marketType), infoNotice ]);
         return ok (data, meta);
     }));
 

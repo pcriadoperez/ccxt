@@ -197,6 +197,40 @@ export function normalizeBookSide (side: any[] | undefined, levels: number): any
     return (side ?? []).slice (0, levels).map ((level: any[]) => [ level?.[0], level?.[1] ]);
 }
 
+// ccxt's market () also resolves expired option symbols that are in no markets list
+const EXPIRED_OPTION = /(^[CP]-)|(-[CP]$)/;
+const SYMBOL_ECHO_LENGTH = 64; // of a symbol repeated in an error or a notice
+
+function echoSymbols (symbols: string[]): string {
+    return symbols.map ((symbol) => symbol.slice (0, SYMBOL_ECHO_LENGTH)).join (', ');
+}
+
+// Splits the symbols of a multi-symbol read into those the exchange lists and those it does
+// not. ccxt refuses the whole request at the first unknown symbol and names only that one,
+// which cost an agent one failed call per bad symbol; the tools ask for the listed ones and
+// name all the others. With none listed there is nothing to answer: BAD_SYMBOL, naming all.
+// Outcome handles of prediction exchanges are not in markets, so they are left to ccxt
+export function splitListed (exchange: any, symbols: string[], prediction = false): { listed: string[], unlisted: string[] } {
+    const markets = exchange.markets;
+    if (prediction || markets === null || typeof markets !== 'object') {
+        return { 'listed': symbols, 'unlisted': [] };
+    }
+    const isListed = (symbol: string) => hasOwn (markets, symbol) || hasOwn (exchange.markets_by_id, symbol) || EXPIRED_OPTION.test (symbol);
+    const listed = symbols.filter (isListed);
+    const unlisted = symbols.filter ((symbol) => !isListed (symbol));
+    if (listed.length === 0 && unlisted.length > 0) {
+        throw new ToolError ('BAD_SYMBOL', String (exchange.id) + ' does not have market symbol' + ((unlisted.length > 1) ? 's ' : ' ') + echoSymbols (unlisted), { 'retryable': false, 'hint': 'resolve symbols with search_markets' });
+    }
+    return { listed, unlisted };
+}
+
+export function unlistedNotice (exchangeId: string, unlisted: string[]): string | undefined {
+    if (unlisted.length === 0) {
+        return undefined;
+    }
+    return exchangeId + ' does not list: ' + echoSymbols (unlisted) + ' — left out of this answer; resolve symbols with search_markets';
+}
+
 // shared by get_ohlcv and show_chart so both reject an unsupported timeframe identically
 export function badTimeframe (exchange: any, frame: string): Envelope | undefined {
     const timeframes = exchange.timeframes;

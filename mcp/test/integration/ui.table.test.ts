@@ -1,11 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { callRaw, connect, connectUi, T0 } from '../helpers/ui-client.js';
+import { FakeExchange, MARKET } from '../helpers/fake-ccxt.js';
+import { callRaw, connect, connectUi as connectUiTo, T0 } from '../helpers/ui-client.js';
 
 // MCP Apps end to end, against a real client <-> server pair on the fake ccxt (see
 // test/helpers/ui-client.ts). show_table: the generic table of list-shaped public data.
 
 const SWAP = 'BTC/USDT:USDT';
+
+// lists the perpetual, and one the exchange has no funding data for
+class TableExchange extends FakeExchange {
+    markets: Record<string, any> = Object.fromEntries ([ 'BTC/USDT', SWAP, 'ETH/USDT:USDT', 'NOPE/USDT:USDT' ].map ((symbol) => [ symbol, { ...MARKET, symbol } ]));
+}
+const connectUi = () => connectUiTo ({ 'exchangeClass': TableExchange });
 
 test ('show_table: funding rate history is a newest-first table, and the model gets the latest rows', async () => {
     const client = await connectUi ();
@@ -103,7 +110,7 @@ test ('show_table: bad requests are plain errors that never reach the exchange',
 });
 
 test ('show_table: a host without MCP Apps gets the summary only', async () => {
-    const client = await connect ();
+    const client = await connect ({ 'exchangeClass': TableExchange });
     const { envelope, structured } = await callRaw (client, 'show_table', { 'exchange': 'fakex', 'data': 'funding_rate_history', 'symbols': [ SWAP ] });
     assert.equal (structured.ui, 'unsupported');
     assert.equal (structured.rows, undefined);
