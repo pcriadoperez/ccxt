@@ -6,7 +6,7 @@ import { ok, project, ORDER_FIELDS } from '../format.js';
 import type { Envelope } from '../format.js';
 import { run, clampLimit, accountParam, paramsParam, confirmWrite, environmentMeta, symbolParam, methodNameParam, MAX_TEXT_LENGTH, MAX_CODE_LENGTH } from './common.js';
 import { requireTier, SafetyError } from '../safety.js';
-import { executeWrite, journalRejection, requireReconciled, reconciledWarning, acknowledgeReconciled, reconciledParam, orderKey, callerClientOrderId } from './write-common.js';
+import { executeWrite, journalRejection, callerClientOrderId } from './write-common.js';
 
 const confirmParam = z.string ().optional ().describe ('confirmation token from the preview response — repeat the identical call with this token to execute');
 
@@ -33,7 +33,6 @@ export function registerTradeTools (server: McpServer, ctx: ServerContext): void
             'cost': z.number ().positive ().optional ().describe ('spend this quote-currency value instead of specifying an amount (market buy/sell by cost, where the exchange supports it)'),
             'price': z.number ().positive ().optional ().describe ('limit price — required for limit orders'),
             'params': paramsParam,
-            'reconciledIds': reconciledParam,
             'confirm': confirmParam,
         }),
         'annotations': { 'readOnlyHint': false, 'destructiveHint': true, 'openWorldHint': true },
@@ -84,12 +83,10 @@ export function registerTradeTools (server: McpServer, ctx: ServerContext): void
                 }
                 throw error;
             }
-            const released = requireReconciled (ctx, account, 'create_order', 'createOrder', orderKey (args.symbol, args.side), args.reconciledIds);
             const resolvedAmount = byCost ? undefined : guarded.amount;
             const resolvedPrice = byCost ? args.price : guarded.price;
-            const payload = { 'tool': 'create_order', 'account': account.name, 'symbol': args.symbol, 'type': args.type, 'side': args.side, 'amount': args.amount ?? null, 'cost': args.cost ?? null, 'price': args.price ?? null, 'params': args.params ?? {}, 'reconciledIds': args.reconciledIds ?? [] };
+            const payload = { 'tool': 'create_order', 'account': account.name, 'symbol': args.symbol, 'type': args.type, 'side': args.side, 'amount': args.amount ?? null, 'cost': args.cost ?? null, 'price': args.price ?? null, 'params': args.params ?? {} };
             const preview: Record<string, any> = {
-                ...reconciledWarning (released),
                 'symbol': args.symbol,
                 'type': args.type,
                 'side': args.side,
@@ -101,14 +98,13 @@ export function registerTradeTools (server: McpServer, ctx: ServerContext): void
                 'environment': accountEnvironment (account),
                 'params': args.params ?? {},
             };
-            const confirmation = await confirmWrite (ctx, account, 'order', payload, preview, args.confirm, released.length > 0);
+            const confirmation = await confirmWrite (ctx, account, 'order', payload, preview, args.confirm);
             if (confirmation !== 'confirmed') {
                 return confirmation;
             }
             if (account.dryRun) {
                 return ok ({ 'dryRun': true, preview }, { ...environmentMeta (account), 'notice': 'dryRun is enabled on this account — no order was sent' });
             }
-            acknowledgeReconciled (ctx, released);
             const params = args.params ?? {};
             const clientOrderId = callerClientOrderId (params);
             const dispatch = await executeWrite (ctx, {
@@ -118,7 +114,6 @@ export function registerTradeTools (server: McpServer, ctx: ServerContext): void
                 'params': payload,
                 'computed': { 'orderValue': guarded.orderValue, 'orderValueCurrency': guarded.orderValueCurrency },
                 clientOrderId,
-                'writeKey': orderKey (args.symbol, args.side),
             }, async () => {
                 if (byCost) {
                     const method = (args.side === 'buy') ? 'createMarketBuyOrderWithCost' : 'createMarketSellOrderWithCost';
@@ -220,8 +215,6 @@ export function registerTradeTools (server: McpServer, ctx: ServerContext): void
                 'method': 'editOrder',
                 'params': payload,
                 'computed': { 'orderValue': guarded.orderValue },
-                // an emulated edit is cancel + create, so a lost one may have left a new order
-                'writeKey': orderKey (args.symbol, side),
             }, () => exchange.editOrder (args.id, args.symbol, type, side, guarded.amount, guarded.price, args.params ?? {}));
             if (dispatch.error !== undefined) {
                 return dispatch.error;

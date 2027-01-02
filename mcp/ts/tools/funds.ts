@@ -6,7 +6,7 @@ import { ok, stripInfo } from '../format.js';
 import type { Envelope } from '../format.js';
 import { run, accountParam, paramsParam, confirmWrite, environmentMeta, methodNameParam } from './common.js';
 import { requireTier, requireImplicitWrites, SafetyError } from '../safety.js';
-import { executeWrite, journalRejection, requireReconciled, reconciledWarning, acknowledgeReconciled, reconciledParam, writeKey } from './write-common.js';
+import { executeWrite, journalRejection } from './write-common.js';
 import { implicitVerb, isImplicitMethod } from '../introspect.js';
 
 const confirmParam = z.string ().optional ().describe ('confirmation token from the preview response — repeat the identical call with this token to execute');
@@ -23,7 +23,6 @@ export function registerFundsTools (server: McpServer, ctx: ServerContext): void
             'tag': z.string ().optional ().describe ('memo/tag where the network needs one'),
             'network': z.string ().optional ().describe ('unified network code, e.g. "TRC20" — check describe_method {"method": "withdraw", "exchange": ...}'),
             'params': paramsParam,
-            'reconciledIds': reconciledParam,
             'confirm': confirmParam,
         }),
         'annotations': { 'readOnlyHint': false, 'destructiveHint': true, 'openWorldHint': true },
@@ -39,8 +38,6 @@ export function registerFundsTools (server: McpServer, ctx: ServerContext): void
                 }
                 throw error;
             }
-            const key = writeKey ('withdraw', args.code, args.address);
-            const released = requireReconciled (ctx, account, 'withdraw', 'withdraw', key, args.reconciledIds);
             const requestParams: Record<string, any> = { ...(args.params ?? {}) };
             if (args.network !== undefined) {
                 requestParams['network'] = args.network;
@@ -48,9 +45,8 @@ export function registerFundsTools (server: McpServer, ctx: ServerContext): void
             if (args.tag !== undefined) {
                 requestParams['tag'] = args.tag;
             }
-            const payload = { 'tool': 'withdraw', 'account': account.name, 'code': args.code, 'amount': args.amount, 'address': args.address, 'tag': args.tag ?? null, 'network': args.network ?? null, 'params': requestParams, 'reconciledIds': args.reconciledIds ?? [] };
+            const payload = { 'tool': 'withdraw', 'account': account.name, 'code': args.code, 'amount': args.amount, 'address': args.address, 'tag': args.tag ?? null, 'network': args.network ?? null, 'params': requestParams };
             const preview = {
-                ...reconciledWarning (released),
                 'currency': args.code,
                 'amount': args.amount,
                 'estimatedValueUsd': valuation.value,
@@ -67,14 +63,12 @@ export function registerFundsTools (server: McpServer, ctx: ServerContext): void
             if (account.dryRun) {
                 return ok ({ 'dryRun': true, preview }, { ...environmentMeta (account), 'notice': 'dryRun is enabled on this account — no withdrawal was sent' });
             }
-            acknowledgeReconciled (ctx, released);
             const dispatch = await executeWrite (ctx, {
                 account,
                 'tool': 'withdraw',
                 'method': 'withdraw',
                 'params': payload,
                 'computed': { 'orderValue': valuation.value },
-                'writeKey': key,
             }, () => exchange.withdraw (args.code, args.amount, args.address, requestParams));
             if (dispatch.error !== undefined) {
                 return dispatch.error;
@@ -93,7 +87,6 @@ export function registerFundsTools (server: McpServer, ctx: ServerContext): void
             'fromAccount': z.string ().describe ('source wallet, e.g. "spot"'),
             'toAccount': z.string ().describe ('destination wallet, e.g. "swap"'),
             'params': paramsParam,
-            'reconciledIds': reconciledParam,
             'confirm': confirmParam,
         }),
         'annotations': { 'readOnlyHint': false, 'destructiveHint': true, 'openWorldHint': true },
@@ -109,11 +102,8 @@ export function registerFundsTools (server: McpServer, ctx: ServerContext): void
                 }
                 throw error;
             }
-            const key = writeKey ('transfer', args.code, args.fromAccount, args.toAccount);
-            const released = requireReconciled (ctx, account, 'transfer', 'transfer', key, args.reconciledIds);
-            const payload = { 'tool': 'transfer', 'account': account.name, 'code': args.code, 'amount': args.amount, 'fromAccount': args.fromAccount, 'toAccount': args.toAccount, 'params': args.params ?? {}, 'reconciledIds': args.reconciledIds ?? [] };
+            const payload = { 'tool': 'transfer', 'account': account.name, 'code': args.code, 'amount': args.amount, 'fromAccount': args.fromAccount, 'toAccount': args.toAccount, 'params': args.params ?? {} };
             const preview = {
-                ...reconciledWarning (released),
                 'currency': args.code,
                 'amount': args.amount,
                 'estimatedValueUsd': valuation.value,
@@ -128,14 +118,12 @@ export function registerFundsTools (server: McpServer, ctx: ServerContext): void
             if (account.dryRun) {
                 return ok ({ 'dryRun': true, preview }, { ...environmentMeta (account), 'notice': 'dryRun is enabled on this account — no transfer was sent' });
             }
-            acknowledgeReconciled (ctx, released);
             const dispatch = await executeWrite (ctx, {
                 account,
                 'tool': 'transfer',
                 'method': 'transfer',
                 'params': payload,
                 'computed': { 'orderValue': valuation.value },
-                'writeKey': key,
             }, () => exchange.transfer (args.code, args.amount, args.fromAccount, args.toAccount, args.params ?? {}));
             if (dispatch.error !== undefined) {
                 return dispatch.error;
@@ -190,11 +178,10 @@ export function registerImplicitWriteTool (server: McpServer, ctx: ServerContext
             'account': accountParam,
             'method': methodNameParam ('implicit method name with a non-GET verb, e.g. "privatePostMarginOrder"'),
             'params': paramsParam,
-            'reconciledIds': reconciledParam,
             'confirm': confirmParam,
         }),
         'annotations': { 'readOnlyHint': false, 'destructiveHint': true, 'openWorldHint': true },
-    }, async ({ account: accountName, method, params, reconciledIds, confirm }) => run ({ 'tool': 'call_implicit_write', 'account': accountName }, async () => {
+    }, async ({ account: accountName, method, params, confirm }) => run ({ 'tool': 'call_implicit_write', 'account': accountName }, async () => {
         const { exchange, account } = await ctx.pools.getAuthenticated (accountName);
         requireImplicitWrites (account);
         if (!isImplicitMethod (exchange, method)) {
@@ -205,11 +192,8 @@ export function registerImplicitWriteTool (server: McpServer, ctx: ServerContext
             return { 'ok': false, 'error': { 'code': 'USE_GET_TOOL', 'message': method + ' is a GET endpoint — use call_implicit_get', 'retryable': false, 'hint': '' } };
         }
         return ctx.safety.withAccountLock (account.name, async (): Promise<Envelope> => {
-            const key = writeKey ('implicit', method);
-            const released = requireReconciled (ctx, account, 'call_implicit_write', method, key, reconciledIds);
-            const payload = { 'tool': 'call_implicit_write', 'account': account.name, method, 'params': params ?? {}, 'reconciledIds': reconciledIds ?? [] };
+            const payload = { 'tool': 'call_implicit_write', 'account': account.name, method, 'params': params ?? {} };
             const preview = {
-                ...reconciledWarning (released),
                 'endpoint': method,
                 'httpVerb': (verb ?? 'unknown').toUpperCase (),
                 'request': params ?? {},
@@ -220,8 +204,7 @@ export function registerImplicitWriteTool (server: McpServer, ctx: ServerContext
             if (confirmation !== 'confirmed') {
                 return confirmation;
             }
-            acknowledgeReconciled (ctx, released);
-            const dispatch = await executeWrite (ctx, { account, 'tool': 'call_implicit_write', method, 'params': payload, 'writeKey': key }, () => exchange[method] (params ?? {}));
+            const dispatch = await executeWrite (ctx, { account, 'tool': 'call_implicit_write', method, 'params': payload }, () => exchange[method] (params ?? {}));
             if (dispatch.error !== undefined) {
                 return dispatch.error;
             }

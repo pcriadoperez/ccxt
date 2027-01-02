@@ -228,9 +228,9 @@ export function toErrorEnvelope (error: any, context: ErrorContext = {}): Envelo
     if (context.mutating && !neverExecuted && (code === 'TIMEOUT' || code === 'EXCHANGE_UNAVAILABLE' || operationFailed)) {
         code = 'UNKNOWN_OUTCOME';
         retryable = false;
-        hint = 'the write was dispatched but its outcome is unknown — do NOT resubmit; reconcile with ' + reconcileWith (context.tool) + ' '
-            + 'looking for ' + (context.clientOrderId ? 'clientOrderId ' + context.clientOrderId : 'one just now with the same details') + ' '
-            + 'before doing anything else';
+        hint = 'no answer came back, so this may or may not have gone through. Before sending it again, check with ' + reconcileWith (context.tool) + ', '
+            + 'looking for ' + (context.clientOrderId ? 'clientOrderId ' + context.clientOrderId : 'one just now with the same details') + '. '
+            + 'If it is there, do not send it again. If it is still missing after a few seconds, it can be sent again';
     }
     // a LOCAL DNS/socket failure (getaddrinfo ENOTFOUND / EAI_AGAIN / ECONNRESET / ETIMEDOUT —
     // e.g. many concurrent cold market loads starving the resolver threadpool) is NOT the venue

@@ -7,7 +7,7 @@ import { redact } from './redact.js';
 const WARN_SIZE_BYTES = 50 * 1024 * 1024; // a month of records can't reach this except via a pathological loop — the warning IS the loop detector
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export type JournalEvent = 'intent' | 'result' | 'rejected' | 'declined' | 'error' | 'reconciled';
+export type JournalEvent = 'intent' | 'result' | 'rejected' | 'declined' | 'error';
 
 export interface JournalRecord {
     ts: string;
@@ -20,7 +20,6 @@ export interface JournalRecord {
     method: string;
     params?: any;
     clientOrderId?: string;
-    writeKey?: string; // what a repeat of this write would match on (see writeKey in tools/write-common.ts)
     computed?: Record<string, any>;
     outcome?: Record<string, any>;
     error?: Record<string, any>;
@@ -114,9 +113,7 @@ export class Journal {
         return total;
     }
 
-    // intents whose outcome nobody knows: no result was journaled (a crash), or the write was
-    // dispatched and failed ambiguously (UNKNOWN_OUTCOME). A 'reconciled' record closes them.
-    // Surfaced by get_safety_status, and they hold up a repeat of the same write
+    // intents from a previous run that never got a result — surfaced by get_safety_status
     unresolvedIntents (): JournalRecord[] {
         const resolved = new Set<string> ();
         const intents = new Map<string, JournalRecord> ();
@@ -139,19 +136,12 @@ export class Journal {
                 }
                 if (record.event === 'intent') {
                     intents.set (record.intentId, record);
-                } else if (record.event !== 'error' || record.error?.['code'] !== 'UNKNOWN_OUTCOME') {
+                } else {
                     resolved.add (record.intentId);
                 }
             }
         }
         return [ ...intents.values () ].filter ((record) => !resolved.has (record.intentId));
-    }
-
-    // the unresolved intents of the last 24h that a write with this key could be repeating
-    unresolvedWrites (account: string, writeKey: string): JournalRecord[] {
-        const cutoff = Date.now () - DAY_MS;
-        const key = redact (writeKey); // journal lines are redacted as they are written
-        return this.unresolvedIntents ().filter ((record) => record.account === account && record.writeKey === key && new Date (record.ts).getTime () >= cutoff);
     }
 
     private recentFiles (): string[] {

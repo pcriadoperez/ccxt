@@ -140,7 +140,7 @@ For "where should I buy 1 BTC?" or "what's the best way to turn 5,000 USDT into 
 
 1. Start on `sandbox: true` with testnet keys.
 2. Order tools return a **preview + confirmation** first **when the account's `confirm` policy fires** (`always`, or `live` on a live account) — show the preview (symbol, side, amount, estimated USD value) to the user, then repeat the identical call with the `confirm` token (or approve the native prompt) to execute. Under the default `live` policy, **sandbox/demo orders execute immediately without a preview**, and `maxOrderValue: null` means no cap — so on a demo account an order can execute in one call with no gate.
-   - `UNKNOWN_OUTCOME` means the write may have gone through: check with `get_orders` (open, then closed), never just call again. A matching write is refused with `UNRESOLVED_WRITE` until you pass the named ids in `reconciledIds`; do that only after checking, and tell the user what you found.
+   - `UNKNOWN_OUTCOME` means the order may or may not have been placed. Check with `get_orders` (open, then closed) before sending it again; never just repeat the call.
 3. For live accounts, set a `maxOrderValue` cap and, on the exchange, use API keys with **withdrawal disabled** and an **IP allowlist**.
 
 ## Troubleshooting
