@@ -100,6 +100,19 @@ test ('create_order: a retry with a tweaked size, price or type is still the sam
     await client.close ();
 });
 
+test ('create_order: identical orders one after another, or at once, all go through when each gets an answer', async () => {
+    const { venue, connect } = setup ();
+    venue.failWith = undefined;
+    const client = await connect ();
+    for (let i = 0; i < 3; i++) {
+        assert.equal ((await call (client, 'create_order', ORDER)).ok, true);
+    }
+    const parallel = await Promise.all ([ 1, 2 ].map (() => call (client, 'create_order', ORDER)));
+    assert.ok (parallel.every ((r) => r.ok));
+    assert.equal (venue.accepted.length, 5, 'repeating an order is allowed');
+    await client.close ();
+});
+
 test ('create_order: the other side and other accounts are not held up', async () => {
     const { venue, connect } = setup ();
     const client = await connect ();

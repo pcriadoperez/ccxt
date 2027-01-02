@@ -7,7 +7,7 @@ import { ok, project, type Envelope } from '../format.js';
 import { toErrorEnvelope, ToolError } from '../errors.js';
 import { requireTier, SafetyError } from '../safety.js';
 import { run, confirmWrite, ArgError, accountNameParam, MAX_EXCHANGE_ID_LENGTH, MAX_CODE_LENGTH } from './common.js';
-import { executeWrite, journalRejection, maybeInjectClientOrderId, requireReconciled, reconciledWarning, acknowledgeReconciled, reconciledParam, orderKey } from './write-common.js';
+import { executeWrite, journalRejection, callerClientOrderId, requireReconciled, reconciledWarning, acknowledgeReconciled, reconciledParam, orderKey } from './write-common.js';
 import type { JournalRecord } from '../journal.js';
 import { log } from '../logging.js';
 
@@ -296,16 +296,15 @@ function guardedVenue (ctx: ServerContext, exchange: any, account: AccountConfig
             }
             throw error;
         }
-        const injected = maybeInjectClientOrderId (exchange, params ?? {});
         const dispatch = await executeWrite (ctx, {
             account,
             'tool': 'execute_route',
             'method': 'createOrder',
             'params': { symbol, type, side, 'amount': guarded.amount, 'price': guarded.price, 'params': params ?? {} },
             'computed': { 'orderValue': guarded.orderValue, 'orderValueCurrency': guarded.orderValueCurrency },
-            'clientOrderId': injected.clientOrderId,
+            'clientOrderId': callerClientOrderId (params ?? {}),
             'writeKey': orderKey (symbol, side),
-        }, async () => exchange.createOrder (symbol, type, side, guarded.amount, guarded.price, injected.params));
+        }, async () => exchange.createOrder (symbol, type, side, guarded.amount, guarded.price, params ?? {}));
         if (dispatch.error !== undefined) {
             throw dispatch.cause;
         }

@@ -185,7 +185,7 @@ test ('create_order: a plain order has no trigger meta; clientOrderId reflects t
     assert.equal (executed.ok, true);
     assert.equal (executed.meta.triggerOrder, undefined, 'no trigger meta on a plain order');
     assert.equal (executed.meta.note, undefined);
-    // the server did not inject (fake uses a computed key); meta.clientOrderId falls back to the
+    // the server sends no id of its own; meta.clientOrderId falls back to the
     // venue-assigned id on the returned order, not null
     assert.equal (executed.meta.clientOrderId, 'venue-cid-1', 'meta.clientOrderId reflects the order, not null');
     await client.close ();

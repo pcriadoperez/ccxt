@@ -216,12 +216,8 @@ export class FakeExchange {
     }
 
     async createOrder (symbol: string, type: string, side: string, amount: number, price?: number, params: any = {}): Promise<any> {
-        // computed key so this method's SOURCE has no literal client-order-id token for the server's
-        // injection source-inspection to match — the server does NOT inject, the order carries a
-        // venue-assigned id instead, which exercises the meta fallback
-        const cidKey = [ 'client', 'OrderId' ].join (''); // .join so the bundler can't fold it to a literal
         const n = this.createdOrders.length + 1;
-        const order = { 'id': 'order-' + n, symbol, type, side, amount, price, 'status': 'open', [cidKey]: params[cidKey] ?? ('venue-cid-' + n), 'info': { 'raw': true } };
+        const order = { 'id': 'order-' + n, symbol, type, side, amount, price, 'status': 'open', 'clientOrderId': params['clientOrderId'] ?? ('venue-cid-' + n), 'info': { 'raw': true } };
         this.createdOrders.push (order);
         return order;
     }

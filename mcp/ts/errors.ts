@@ -226,7 +226,7 @@ export function toErrorEnvelope (error: any, context: ErrorContext = {}): Envelo
         code = 'UNKNOWN_OUTCOME';
         retryable = false;
         hint = 'the write was dispatched but its outcome is unknown — do NOT resubmit; reconcile with ' + reconcileWith (context.tool) + ' '
-            + (context.clientOrderId ? 'looking for clientOrderId ' + context.clientOrderId + ' ' : '')
+            + 'looking for ' + (context.clientOrderId ? 'clientOrderId ' + context.clientOrderId : 'one just now with the same details') + ' '
             + 'before doing anything else';
     }
     // a LOCAL DNS/socket failure (getaddrinfo ENOTFOUND / EAI_AGAIN / ECONNRESET / ETIMEDOUT —
