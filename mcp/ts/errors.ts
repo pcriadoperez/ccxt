@@ -189,6 +189,17 @@ export function sanitizeUpstreamError (error: any, options: { hosted: boolean })
     return text;
 }
 
+// where the caller can see whether a write with an unknown outcome went through
+export function reconcileWith (tool: string | undefined): string {
+    if (tool === 'withdraw' || tool === 'transfer') {
+        return 'call_read_method (' + ((tool === 'withdraw') ? 'fetchWithdrawals' : 'fetchTransfers') + ', where supported) and get_balance';
+    }
+    if (tool === 'call_implicit_write') {
+        return 'the read endpoint that shows what this call changes';
+    }
+    return 'get_orders (status "open", then "closed" — a market order may already be filled)';
+}
+
 export function toErrorEnvelope (error: any, context: ErrorContext = {}): Envelope {
     const names = errorClassNames (error);
     let code = 'EXCHANGE_ERROR';
@@ -209,11 +220,12 @@ export function toErrorEnvelope (error: any, context: ErrorContext = {}): Envelo
     // a timeout/network failure AFTER a mutating call was dispatched means the order may
     // or may not exist — never auto-retry, reconcile instead. A plain OperationFailed (a valid
     // request that failed non-deterministically, e.g. binance -1006 "execution status unknown") is the same
-    const operationFailed = (code === 'EXCHANGE_ERROR') && names.includes ('OperationFailed');
+    // (and so are its BadResponse / NullResponse: the request went out, the answer was unreadable)
+    const operationFailed = ((code === 'EXCHANGE_ERROR') && names.includes ('OperationFailed')) || names.includes ('BadResponse') || names.includes ('NullResponse');
     if (context.mutating && (code === 'TIMEOUT' || code === 'EXCHANGE_UNAVAILABLE' || operationFailed)) {
         code = 'UNKNOWN_OUTCOME';
         retryable = false;
-        hint = 'the write was dispatched but its outcome is unknown — do NOT resubmit; reconcile with get_orders (status "open", then "closed" — a market order may already be filled) '
+        hint = 'the write was dispatched but its outcome is unknown — do NOT resubmit; reconcile with ' + reconcileWith (context.tool) + ' '
             + (context.clientOrderId ? 'looking for clientOrderId ' + context.clientOrderId + ' ' : '')
             + 'before doing anything else';
     }

@@ -7,7 +7,8 @@ import { ok, project, type Envelope } from '../format.js';
 import { toErrorEnvelope, ToolError } from '../errors.js';
 import { requireTier, SafetyError } from '../safety.js';
 import { run, confirmWrite, ArgError, accountNameParam, MAX_EXCHANGE_ID_LENGTH, MAX_CODE_LENGTH } from './common.js';
-import { executeWrite, journalRejection, maybeInjectClientOrderId } from './write-common.js';
+import { executeWrite, journalRejection, maybeInjectClientOrderId, requireReconciled, reconciledWarning, acknowledgeReconciled, reconciledParam, orderKey } from './write-common.js';
+import type { JournalRecord } from '../journal.js';
 import { log } from '../logging.js';
 
 // ---------------------------------------------------------------------------
@@ -285,6 +286,8 @@ function guardedVenue (ctx: ServerContext, exchange: any, account: AccountConfig
     const createOrder = async (symbol: string, type: string, side: string, amount: number, price?: number, params: any = {}): Promise<any> => {
         let guarded;
         try {
+            // a step of this very route may have just lost its response
+            requireReconciled (ctx, account, 'execute_route', 'createOrder', orderKey (symbol, side));
             guarded = await ctx.safety.guardOrder (exchange, account, { 'tool': 'execute_route', symbol, type, side, amount, price, 'params': params ?? {} });
         } catch (error: any) {
             if (error instanceof SafetyError) {
@@ -301,6 +304,7 @@ function guardedVenue (ctx: ServerContext, exchange: any, account: AccountConfig
             'params': { symbol, type, side, 'amount': guarded.amount, 'price': guarded.price, 'params': params ?? {} },
             'computed': { 'orderValue': guarded.orderValue, 'orderValueCurrency': guarded.orderValueCurrency },
             'clientOrderId': injected.clientOrderId,
+            'writeKey': orderKey (symbol, side),
         }, async () => exchange.createOrder (symbol, type, side, guarded.amount, guarded.price, injected.params));
         if (dispatch.error !== undefined) {
             throw dispatch.cause;
@@ -332,6 +336,7 @@ export function registerRouteExecuteTool (server: McpServer, ctx: ServerContext)
             'maxPlanAgeMs': z.number ().int ().positive ().optional ().describe ('refuse to execute if the quote is older than this'),
             'dryRun': z.boolean ().optional ().describe ('build, check and report the plan without placing anything'),
             'options': z.record (z.string (), z.any ()).optional ().describe ('further OrderRouter.execute options: ' + PASSTHROUGH_OPTIONS.join (', ')),
+            'reconciledIds': reconciledParam,
             'confirm': z.string ().optional ().describe ('confirmation token from the preview response — repeat the identical call with this token to execute'),
         }),
         'annotations': { 'readOnlyHint': false, 'destructiveHint': true, 'openWorldHint': true },
@@ -372,8 +377,12 @@ export function registerRouteExecuteTool (server: McpServer, ctx: ServerContext)
         // guardOrder checks each order against maxDailyValue on its own; the steps of one route
         // are added up here so a route the cap would stop halfway is refused before it starts
         const plannedValue: Record<string, number> = {};
+        const released = new Map<string, JournalRecord> ();
         for (const step of plan.steps) {
             const account = accounts[step.exchangeId];
+            for (const record of requireReconciled (ctx, account, 'execute_route', 'createOrder', orderKey (step.symbol, step.side), args.reconciledIds)) {
+                released.set (record.intentId, record);
+            }
             let guarded;
             try {
                 guarded = await ctx.safety.guardOrder (instances[step.exchangeId], account, { 'tool': 'execute_route', 'symbol': step.symbol, 'type': 'limit', 'side': step.side, 'amount': step.amount, 'price': step.limitPrice, 'params': orderParams });
@@ -411,7 +420,9 @@ export function registerRouteExecuteTool (server: McpServer, ctx: ServerContext)
         const calculatedAt = typeof route.calculatedAt === 'number' ? route.calculatedAt : 0;
         const accountNames = venues.map ((venue) => accounts[venue].name);
         const dryRun = args.dryRun === true || venues.some ((venue) => accounts[venue].dryRun === true);
+        const releasedIntents = [ ...released.values () ];
         const preview = {
+            ...reconciledWarning (releasedIntents),
             'routeId': args.routeId,
             'from': route.from,
             'to': route.to,
@@ -434,11 +445,12 @@ export function registerRouteExecuteTool (server: McpServer, ctx: ServerContext)
             'maxPlanAgeMs': args.maxPlanAgeMs ?? null,
             'dryRun': args.dryRun ?? null,
             'options': extra,
+            'reconciledIds': args.reconciledIds ?? [],
         };
         // one confirmation for the whole route, under the strictest involved account's policy
-        const needsConfirm = venues.map ((venue) => accounts[venue]).find ((account) => ctx.safety.confirmationRequired (account));
+        const needsConfirm = venues.map ((venue) => accounts[venue]).find ((account) => ctx.safety.confirmationRequired (account) || (releasedIntents.some ((record) => record.account === account.name) && (account.confirm ?? 'live') !== 'never'));
         if (needsConfirm !== undefined && !dryRun) {
-            const confirmation = await confirmWrite (ctx, needsConfirm, 'route execution (' + plan.steps.length + ' orders on ' + venues.join (', ') + ')', payload, preview, args.confirm);
+            const confirmation = await confirmWrite (ctx, needsConfirm, 'route execution (' + plan.steps.length + ' orders on ' + venues.join (', ') + ')', payload, preview, args.confirm, releasedIntents.length > 0);
             if (confirmation !== 'confirmed') {
                 return confirmation;
             }
@@ -452,6 +464,9 @@ export function registerRouteExecuteTool (server: McpServer, ctx: ServerContext)
         }
         log ('info', 'execute_route ' + args.routeId + ' on ' + venues.join (',') + (dryRun ? ' (dry run)' : ''));
         const report = await withAccountLocks (ctx, [ ...accountNames ].sort (), async () => {
+            if (!dryRun) {
+                acknowledgeReconciled (ctx, releasedIntents);
+            }
             const wrapped: Record<string, any> = {};
             for (const venue of venues) {
                 wrapped[venue] = guardedVenue (ctx, instances[venue], accounts[venue], rejections);

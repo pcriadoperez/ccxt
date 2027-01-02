@@ -342,3 +342,33 @@ test ('execute_route: prediction-market accounts are never matched to a route ve
     assert.equal (named.error.code, 'BAD_REQUEST');
     assert.match (named.error.message, /prediction/);
 });
+
+test ('execute_route: an order with an unknown outcome holds up a re-quoted route until it is reconciled', async () => {
+    class RequestTimeout extends Error {}
+    const { client } = await connect ({ 'acc': { ...TRADING } });
+    const original = FillingExchange.prototype.createOrder;
+    let accepted = 0;
+    FillingExchange.prototype.createOrder = async function (...args: any[]) {
+        accepted += 1;
+        await original.apply (this, args as any);
+        throw new RequestTimeout ('fakex request timed out');
+    } as any;
+    try {
+        const first = { 'routeId': await quote (client, fakexRoute ()) };
+        const report = await call (client, 'execute_route', first); // sandbox: no preview
+        assert.equal (report.data.halted, true);
+        assert.equal (accepted, 1);
+    } finally {
+        FillingExchange.prototype.createOrder = original;
+    }
+    const second = { 'routeId': await quote (client, fakexRoute ()) };
+    const held = await call (client, 'execute_route', second);
+    assert.equal (held.error?.code, 'UNRESOLVED_WRITE');
+    const [ { intentId } ] = (await call (client, 'get_safety_status', {})).data.unresolvedIntents;
+    const released = { ...second, 'reconciledIds': [ intentId ] };
+    const again = await call (client, 'execute_route', released);
+    const report = await call (client, 'execute_route', { ...released, 'confirm': again.meta.confirmToken });
+    assert.equal (report.ok, true);
+    assert.equal (report.data.halted, false);
+    await client.close ();
+});

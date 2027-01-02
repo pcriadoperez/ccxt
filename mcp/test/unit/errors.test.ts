@@ -59,3 +59,14 @@ test ('hosted error hints never point at a tool the hosted profile does not regi
     }
     assert.match ((toErrorEnvelope (new BadSymbol ('x'), { 'hosted': false }) as any).error.hint, /search_events/, 'the local hint is unchanged');
 });
+
+test ('an unreadable response to a write is UNKNOWN_OUTCOME, to a read it stays BAD_REQUEST', () => {
+    // ccxt derives BadResponse / NullResponse from OperationFailed: the request was sent and
+    // may have been executed, so "check the arguments" would invite a duplicate order
+    for (const cls of [ ccxt.BadResponse, ccxt.NullResponse ]) {
+        const write: any = toErrorEnvelope (new cls ('binance returned an empty response'), { 'exchange': 'binance', 'mutating': true });
+        assert.equal (write.error.code, 'UNKNOWN_OUTCOME', cls.name);
+        const read: any = toErrorEnvelope (new cls ('binance returned an empty response'), { 'exchange': 'binance' });
+        assert.equal (read.error.code, 'BAD_REQUEST', cls.name);
+    }
+});
