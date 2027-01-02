@@ -76,22 +76,10 @@ function summarizeOutcome (result: any): Record<string, any> {
     return { 'id': result.id, 'status': result.status };
 }
 
-// ccxt exchanges that support client order ids read params.clientOrderId in their
-// createOrder implementation — the method source is the signal for safe injection
-// (blind injection would append an unknown field to the request on exchanges that don't)
-export function maybeInjectClientOrderId (exchange: any, params: Record<string, any>): { params: Record<string, any>, clientOrderId?: string } {
-    const existing = params['clientOrderId'] ?? params['clientOid'] ?? params['clOrdID'] ?? params['newClientOrderId'];
-    if (existing !== undefined) {
-        return { params, 'clientOrderId': String (existing) };
-    }
-    try {
-        const source = String (exchange.createOrder);
-        if (source.includes ('clientOrderId')) {
-            const clientOrderId = 'ccxtmcp-' + crypto.randomUUID ().slice (0, 18);
-            return { 'params': { ...params, clientOrderId }, clientOrderId };
-        }
-    } catch (e) {
-        // fall through — no injection
-    }
-    return { params };
+// The client order id the caller chose, for the journal and the reconcile hint. The server never
+// makes one up: ccxt generates the id itself, with the broker prefix that tells the exchange the
+// order comes from ccxt, and only does so when params carries none
+export function callerClientOrderId (params: Record<string, any> = {}): string | undefined {
+    const id = params['clientOrderId'] ?? params['clientOid'] ?? params['clOrdID'] ?? params['newClientOrderId'];
+    return (id === undefined) ? undefined : String (id);
 }

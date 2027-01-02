@@ -6,7 +6,7 @@ import { ok, project, ORDER_FIELDS } from '../format.js';
 import type { Envelope } from '../format.js';
 import { run, clampLimit, accountParam, paramsParam, confirmWrite, environmentMeta, symbolParam, methodNameParam, MAX_TEXT_LENGTH, MAX_CODE_LENGTH } from './common.js';
 import { requireTier, SafetyError } from '../safety.js';
-import { executeWrite, journalRejection, maybeInjectClientOrderId } from './write-common.js';
+import { executeWrite, journalRejection, callerClientOrderId } from './write-common.js';
 
 const confirmParam = z.string ().optional ().describe ('confirmation token from the preview response — repeat the identical call with this token to execute');
 
@@ -105,30 +105,31 @@ export function registerTradeTools (server: McpServer, ctx: ServerContext): void
             if (account.dryRun) {
                 return ok ({ 'dryRun': true, preview }, { ...environmentMeta (account), 'notice': 'dryRun is enabled on this account — no order was sent' });
             }
-            const injected = maybeInjectClientOrderId (exchange, args.params ?? {});
+            const params = args.params ?? {};
+            const clientOrderId = callerClientOrderId (params);
             const dispatch = await executeWrite (ctx, {
                 account,
                 'tool': 'create_order',
                 'method': 'createOrder',
                 'params': payload,
                 'computed': { 'orderValue': guarded.orderValue, 'orderValueCurrency': guarded.orderValueCurrency },
-                'clientOrderId': injected.clientOrderId,
+                clientOrderId,
             }, async () => {
                 if (byCost) {
                     const method = (args.side === 'buy') ? 'createMarketBuyOrderWithCost' : 'createMarketSellOrderWithCost';
                     if (exchange.has?.[method]) {
-                        return exchange[method] (args.symbol, args.cost, injected.params);
+                        return exchange[method] (args.symbol, args.cost, params);
                     }
                     // buy-only fallback (the sell case was rejected before the preview):
                     // cost in the amount slot + this flag is the documented ccxt convention
-                    return exchange.createOrder (args.symbol, args.type, args.side, args.cost, undefined, { ...injected.params, 'cost': args.cost, 'createMarketBuyOrderRequiresPrice': false });
+                    return exchange.createOrder (args.symbol, args.type, args.side, args.cost, undefined, { ...params, 'cost': args.cost, 'createMarketBuyOrderRequiresPrice': false });
                 }
-                return exchange.createOrder (args.symbol, args.type, args.side, resolvedAmount, resolvedPrice, injected.params);
+                return exchange.createOrder (args.symbol, args.type, args.side, resolvedAmount, resolvedPrice, params);
             });
             if (dispatch.error !== undefined) {
                 return dispatch.error;
             }
-            const orderMeta: Record<string, any> = { ...environmentMeta (account), 'estimatedValueUsd': guarded.orderValue, 'clientOrderId': injected.clientOrderId ?? dispatch.result?.clientOrderId };
+            const orderMeta: Record<string, any> = { ...environmentMeta (account), 'estimatedValueUsd': guarded.orderValue, 'clientOrderId': clientOrderId ?? dispatch.result?.clientOrderId };
             // the create was accepted (ccxt throws on rejection), but a stop/trigger is easy to
             // MISHANDLE downstream: many venues keep conditional orders on a separate query endpoint,
             // so get_orders may not list it even though it exists. Flag it so the agent verifies
