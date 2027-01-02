@@ -222,7 +222,10 @@ export function toErrorEnvelope (error: any, context: ErrorContext = {}): Envelo
     // request that failed non-deterministically, e.g. binance -1006 "execution status unknown") is the same
     // (and so are its BadResponse / NullResponse: the request went out, the answer was unreadable)
     const operationFailed = ((code === 'EXCHANGE_ERROR') && names.includes ('OperationFailed')) || names.includes ('BadResponse') || names.includes ('NullResponse');
-    if (context.mutating && (code === 'TIMEOUT' || code === 'EXCHANGE_UNAVAILABLE' || operationFailed)) {
+    // Not when it certainly never executed: no connection was opened (name lookup failed, connection
+    // refused), or the exchange rejected the request's timestamp / nonce
+    const neverExecuted = names.includes ('InvalidNonce') || ((names[0] === 'NetworkError') && /fetch failed: .*(ENOTFOUND|EAI_AGAIN|ECONNREFUSED)/.test (String (error?.message ?? error)));
+    if (context.mutating && !neverExecuted && (code === 'TIMEOUT' || code === 'EXCHANGE_UNAVAILABLE' || operationFailed)) {
         code = 'UNKNOWN_OUTCOME';
         retryable = false;
         hint = 'the write was dispatched but its outcome is unknown — do NOT resubmit; reconcile with ' + reconcileWith (context.tool) + ' '

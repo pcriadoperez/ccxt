@@ -70,3 +70,28 @@ test ('an unreadable response to a write is UNKNOWN_OUTCOME, to a read it stays 
         assert.equal (read.error.code, 'BAD_REQUEST', cls.name);
     }
 });
+
+test ('a write that certainly never executed is not UNKNOWN_OUTCOME', () => {
+    const neverExecuted = [
+        new ccxt.NetworkError ('binance POST https://api.binance.com/api/v3/order fetch failed: getaddrinfo ENOTFOUND api.binance.com'),
+        new ccxt.NetworkError ('binance POST https://api.binance.com/api/v3/order fetch failed: getaddrinfo EAI_AGAIN api.binance.com'),
+        new ccxt.NetworkError ('binance POST https://api.binance.com/api/v3/order fetch failed: connect ECONNREFUSED 127.0.0.1:443'),
+        new ccxt.InvalidNonce ('binance {"code":-1021,"msg":"Timestamp for this request is outside of the recvWindow."}'),
+    ];
+    for (const error of neverExecuted) {
+        const write: any = toErrorEnvelope (error, { 'exchange': 'binance', 'mutating': true });
+        assert.notEqual (write.error.code, 'UNKNOWN_OUTCOME', error.message);
+    }
+    // sent, or possibly sent: these stay unknown
+    const ambiguous = [
+        new ccxt.NetworkError ('binance POST https://api.binance.com/api/v3/order fetch failed: read ECONNRESET'),
+        new ccxt.NetworkError ('binance POST https://api.binance.com/api/v3/order fetch failed: other side closed'),
+        new ccxt.NetworkError ('binance POST https://api.binance.com/api/v3/order fetch failed'),
+        new ccxt.ExchangeNotAvailable ('binance 503 Service Unavailable connect ECONNREFUSED upstream'),
+        new ccxt.RequestTimeout ('binance POST https://api.binance.com/api/v3/order request timed out (10000 ms)'),
+    ];
+    for (const error of ambiguous) {
+        const write: any = toErrorEnvelope (error, { 'exchange': 'binance', 'mutating': true });
+        assert.equal (write.error.code, 'UNKNOWN_OUTCOME', error.message);
+    }
+});
